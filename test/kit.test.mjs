@@ -355,3 +355,10 @@ test('test-reviewer and code-reviewer put LOCK_SHA or RISK before STATUS, and ST
     assert.equal((reply.match(/STATUS: DONE \| BLOCK \| ESCALATE/g) || []).length, 1, role + ' shows one STATUS template');
   }
 });
+
+test('architect must create compilable stubs for new symbols that tests import', () => {
+  const card = read(KIT, 'files/.cursor/agents/architect.md');
+  assert.match(card, /3\. Whenever the task introduces new modules, functions, methods, classes or types that tests will import, you must create minimal compilable interfaces or stubs/);
+  assert.ok(card.includes('Error("not implemented")')); assert.match(card, /`lint`, `typecheck` and `build` at exit 0 in `ci-red`/);
+  assert.doesNotMatch(card, /Optionally create/);
+});
