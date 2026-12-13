@@ -10,7 +10,7 @@ const USAGE = 'usage: node scripts/kit/tracker.mjs <command>\n'
   + '  check                                 verify the installed kit: .kit/lock.json hashes, no shadow role cards, .cursorignore\n'
   + '  open <T> --security <required|skip>   create .kit/logs/<T>/ and write the open event\n'
   + '  lock <T> <sha>                        record the reviewed test commit\n'
-  + '  record <T> <stage>                    read a subagent reply on stdin; save the report and the stage event\n'
+  + '  record <T> <stage> [--file <path>]    read a subagent reply from <path> (default: stdin); save the report and the stage event\n'
   + '  gate <T|--auto> [--no-evidence]       check the invariants; print GATE: GO (exit 0) or GATE: NO-GO (exit 1)\n'
   + '                                        --auto takes <T> from the one docs/tasks/<T>/task.md the branch changed\n'
   + '                                        --no-evidence skips the checks that need .kit/logs/ (gitignored, absent in CI)';
@@ -81,10 +81,13 @@ function lock(t, sha) {
   console.log('lock: ' + full);
 }
 
-function record(t, stage) {
+function record(t, stage, args) {
   opened(t);
   if (!STAGES.includes(stage)) fail('unknown stage ' + stage + ' (valid: ' + STAGES.join(', ') + ')');
-  const text = readFileSync(0, 'utf8');
+  const file = args[0] === '--file' ? args[1] || fail('record: --file needs a path') : null;
+  if (args.length > (file ? 2 : 0)) fail('record: unexpected argument ' + args.join(' '));
+  if (file && !existsSync(file)) fail('record: no such file ' + file);
+  const text = readFileSync(file ?? 0, 'utf8');
   const statuses = [...text.matchAll(field('STATUS', 'DONE|BLOCK|ESCALATE'))];
   if (!statuses.length) fail('record: reply has no "STATUS: DONE|BLOCK|ESCALATE"');
   const status = statuses.at(-1)[1].toUpperCase();
@@ -220,7 +223,7 @@ try {
   const [cmd, t, ...rest] = process.argv.slice(2);
   if (cmd === 'check' && !t) process.exit(kitCheck());
   if (!['open', 'lock', 'record', 'gate'].includes(cmd) || !t) { console.error(USAGE); process.exit(2); }
-  if (cmd === 'open') open(t, rest); else if (cmd === 'lock') lock(t, rest[0]); else if (cmd === 'record') record(t, rest[0]);
+  if (cmd === 'open') open(t, rest); else if (cmd === 'lock') lock(t, rest[0]); else if (cmd === 'record') record(t, rest[0], rest.slice(1));
   else process.exit(gate(t, rest));
 } catch (e) {
   if (!(e instanceof Fail)) throw e;

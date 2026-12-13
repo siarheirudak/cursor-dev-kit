@@ -371,3 +371,17 @@ test('open, record and lock write diff-stat.txt and manifest.txt for the readonl
   commit(dir, 'developer'); assert.equal(record(dir, 'developer').status, 0);
   assert.match(text('diff-stat.txt').split('## since LOCK_SHA')[1], /^A\tsrc\/impl\.js$/m);
 });
+
+test('record --file reads the reply from a file; stdin still works; a missing file or path fails and writes nothing', () => {
+  const dir = repo(); assert.equal(tracker(dir, ['open', T, '--security', 'skip']).status, 0);
+  const reply = 'Spec refined.\n\n' + 'Line with a $dollar, \'quotes\' and EOF\n'.repeat(200) + '\nSTATUS: DONE\n';
+  write(dir, '.kit/logs/' + T + '/last-reply.md', reply);
+  const r = tracker(dir, ['record', T, 'architect', '--file', '.kit/logs/' + T + '/last-reply.md']); assert.equal(r.status, 0, r.stderr);
+  assert.equal(events(dir).at(-1).status, 'DONE'); assert.equal(readFileSync(ctx(dir, 'reports/architect.md'), 'utf8'), reply);
+  assert.equal(record(dir, 'tester', '', 'BLOCK').status, 0); assert.equal(events(dir).at(-1).status, 'BLOCK');
+  const n = events(dir).length;
+  for (const args of [['--file', 'missing.md'], ['--file'], ['--bogus'], ['--file', '.kit/logs/' + T + '/last-reply.md', 'extra']]) {
+    const f = tracker(dir, ['record', T, 'developer', ...args]); assert.equal(f.status, 1, args.join(' ')); assert.match(f.stderr, /^tracker: record: /, args.join(' '));
+  }
+  assert.equal(events(dir).length, n); assert.ok(!existsSync(ctx(dir, 'reports/developer.md')));
+});

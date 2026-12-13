@@ -67,12 +67,10 @@ On a retry, if the role replies `STATUS: DONE`, `git status --porcelain` is clea
 
 ## Recording
 
-Pipe the subagent's full reply, unchanged, on stdin to the tracker:
+Write the subagent's full reply, unchanged, to `.kit/logs/<T>/last-reply.md` (overwrite it for every stage), then record it:
 
 ```
-node scripts/kit/tracker.mjs record <T> <stage> <<'EOF'
-<full reply>
-EOF
+node scripts/kit/tracker.mjs record <T> <stage> --file .kit/logs/<T>/last-reply.md
 ```
 
 The tracker appends to `.kit/logs/<T>/events.jsonl` and `.kit/logs/<T>/log.md` and writes `.kit/logs/<T>/reports/<stage>.md`. Tracker files are never committed, so the branch keeps only the commits you make for the writing roles. Owner answers to spec or product escalations are persisted in git by `architect`, which records them in a `## Owner clarifications` section of `docs/tasks/<T>/task.md`, so later roles read them from the task file.

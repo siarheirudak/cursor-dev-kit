@@ -103,7 +103,7 @@ Key rules:
 ```
 node scripts/kit/tracker.mjs check
 node scripts/kit/tracker.mjs open <T> --security <required|skip>
-node scripts/kit/tracker.mjs record <T> <stage>   # full subagent reply on stdin
+node scripts/kit/tracker.mjs record <T> <stage> [--file <path>]   # full subagent reply from <path>, else stdin
 node scripts/kit/tracker.mjs lock <T> <sha>       # HEAD approved by test-reviewer
 node scripts/kit/tracker.mjs gate <T|--auto> [--no-evidence]
 ```
