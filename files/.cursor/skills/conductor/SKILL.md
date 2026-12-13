@@ -44,7 +44,7 @@ Give pointers only: no conclusions, no summary of your own, no retelling of anot
 - `ci-runner`: `Task <T>. HEAD <sha>. Mode: <red|full|security|final>. Lock: <sha|none>.`
 - Checker (`test-reviewer`, `code-reviewer`, `auditor`, `security`): `Task <T>. HEAD <sha>. Diff range: <base>..<sha>. Spec: docs/tasks/<T>/task.md. Lock: <sha|none>. Evidence: <paths under .kit/logs/<T>/|none>. Earlier findings: <report paths|none>. Owner answers: <text|none>.`
 
-The `Owner answers:` field is mandatory in working-role and checker prompts. On a re-run after an escalation it carries the owner's answer verbatim; otherwise it is `none`. Checkers are readonly: give them exact evidence paths, and tell them to open gitignored files under `.kit/logs/<T>/` by exact path, including the git context files `git-log.txt`, `diff-full.patch` and `diff-since-lock.patch` that `tracker.mjs` updates on every `record` and `lock`.
+The `Owner answers:` field is mandatory in working-role and checker prompts. On a re-run after an escalation it carries the owner's answer verbatim; otherwise it is `none`. Checkers are readonly: give them exact evidence paths, and tell them to open gitignored files under `.kit/logs/<T>/` by exact path, starting with `manifest.txt` and `diff-stat.txt`, then the git context files `git-log.txt`, `diff-full.patch` and `diff-since-lock.patch`; `tracker.mjs` updates all of them on every `record` and `lock`.
 
 ## Checks after every stage
 

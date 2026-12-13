@@ -319,11 +319,11 @@ test('tracker check fails on a changed or missing managed file, a missing lock a
 });
 
 test('tracker check fails when .cursorignore hides .kit/logs/, and passes for unrelated or re-included patterns', () => {
-  for (const bad of ['.kit', '.kit/', '/.kit/logs', '.kit/logs/', '.kit/logs/**', 'dist/\n*.log']) {
+  for (const bad of ['.kit', '.kit/', '/.kit/logs', '.kit/logs/', '.kit/logs/**', 'dist/\n.kit/**']) {
     const dir = synced(); write(dir, '.cursorignore', bad + '\n');
     const r = tracker(dir, ['check']); assert.equal(r.status, 1, bad); assert.match(r.stdout, /FAIL \.cursorignore does not hide \.kit\/logs\//, bad);
   }
-  for (const fine of ['dist/\nsecrets/', '*.log\n!.kit/logs/**', '# .kit/']) {
+  for (const fine of ['dist/\nsecrets/', '*.log', '# .kit/']) {
     const dir = synced(); write(dir, '.cursorignore', fine + '\n'); const r = tracker(dir, ['check']); assert.equal(r.status, 0, fine + '\n' + r.stdout);
   }
 });
@@ -352,4 +352,22 @@ test('gate --auto finds the single task of the branch, and fails on none or seve
   const two = tracker(dir, ['gate', '--auto', '--no-evidence']); assert.equal(two.status, 1); assert.match(two.stderr, /found T-001, T-002/);
   const none = repo(); commit(none, 'tester'); commit(none, 'developer');
   const z = tracker(none, ['gate', '--auto', '--no-evidence']); assert.equal(z.status, 1); assert.match(z.stderr, /found none/);
+});
+
+test('open, record and lock write diff-stat.txt and manifest.txt for the readonly checkers', () => {
+  const dir = repo(); SECURE = false; const text = (n) => readFileSync(ctx(dir, n), 'utf8');
+  assert.equal(tracker(dir, ['open', T, '--security', 'skip']).status, 0);
+  assert.match(text('diff-stat.txt'), /^## task \([0-9a-f]{40}\.\.HEAD\)\n\(no changes\)\n$/);
+  let man = text('manifest.txt'); for (const f of ['events.jsonl', 'log.md', 'git-log.txt', 'diff-full.patch', 'diff-stat.txt']) assert.match(man, new RegExp('^\\d+\\t\\.kit/logs/T-001/' + f.replace('.', '\\.') + '$', 'm'), f);
+  assert.doesNotMatch(man, /manifest\.txt/);
+  commit(dir, 'architect'); assert.equal(record(dir, 'architect').status, 0);
+  assert.match(text('diff-stat.txt'), /^A\tdocs\/tasks\/T-001\/task\.md$/m); assert.match(text('manifest.txt'), /\t\.kit\/logs\/T-001\/reports\/architect\.md$/m);
+  const tester = commit(dir, 'tester'); ci(dir, 'red', { test: 1 }); assert.equal(record(dir, 'ci-red').status, 0);
+  man = text('manifest.txt'); assert.match(man, /\t\.kit\/logs\/T-001\/red\/exit-codes\.txt$/m);
+  const size = Number(/^(\d+)\t\.kit\/logs\/T-001\/red\/exit-codes\.txt$/m.exec(man)[1]); assert.equal(size, 'test=1\n'.length);
+  assert.doesNotMatch(text('diff-stat.txt'), /since LOCK_SHA/);
+  assert.equal(tracker(dir, ['lock', T, tester]).status, 0);
+  assert.match(text('diff-stat.txt'), /## since LOCK_SHA \([0-9a-f]{40}\.\.HEAD\)\n\(no changes\)\n$/); assert.match(text('manifest.txt'), /diff-since-lock\.patch$/m);
+  commit(dir, 'developer'); assert.equal(record(dir, 'developer').status, 0);
+  assert.match(text('diff-stat.txt').split('## since LOCK_SHA')[1], /^A\tsrc\/impl\.js$/m);
 });

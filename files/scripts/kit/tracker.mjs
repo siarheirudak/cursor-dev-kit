@@ -3,8 +3,8 @@
 // Pure Node ESM, zero dependencies, stack-agnostic. Usage: see USAGE below.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
 
 const USAGE = 'usage: node scripts/kit/tracker.mjs <command>\n'
   + '  check                                 verify the installed kit: .kit/lock.json hashes, no shadow role cards, .cursorignore\n'
@@ -42,12 +42,19 @@ function opened(t) { checkId(t); const o = readEvents(t).find((e) => e.type === 
 function kitVersion() { try { return JSON.parse(readFileSync('.kit/lock.json', 'utf8')).kit.version; } catch { return null; } }
 
 // Git history and diffs for the readonly checkers, refreshed by open, record and lock. diff-since-lock.patch appears once a lock is recorded.
+// diff-stat.txt summarizes the changed files; manifest.txt, written last, lists every file in .kit/logs/<T>/ with its size in bytes.
 function writeGitContext(t, base, lockSha) {
   const out = (text) => (text ? text + '\n' : '');
   const log = base ? tryGit('log', '--stat', '--format=fuller', base + '..HEAD') : null;
   writeFileSync(dirOf(t) + '/git-log.txt', log ? out(log) : '(no commits yet)\n');
   writeFileSync(dirOf(t) + '/diff-full.patch', out(base && tryGit('diff', base + '..HEAD')));
-  if (lockSha && tryGit('rev-parse', '--verify', lockSha + '^{commit}')) writeFileSync(dirOf(t) + '/diff-since-lock.patch', out(tryGit('diff', lockSha + '..HEAD')));
+  const locked = lockSha && tryGit('rev-parse', '--verify', lockSha + '^{commit}');
+  if (locked) writeFileSync(dirOf(t) + '/diff-since-lock.patch', out(tryGit('diff', lockSha + '..HEAD')));
+  const stat = (from, label) => '## ' + label + ' (' + from + '..HEAD)\n' + (out(tryGit('diff', '--name-status', from + '..HEAD')) || '(no changes)\n');
+  writeFileSync(dirOf(t) + '/diff-stat.txt', (base ? stat(base, 'task') : '') + (locked ? '\n' + stat(lockSha, 'since LOCK_SHA') : ''));
+  const files = readdirSync(dirOf(t), { recursive: true, withFileTypes: true }).filter((e) => e.isFile())
+    .map((e) => dirOf(t) + '/' + relative(dirOf(t), join(e.parentPath, e.name)).split(sep).join('/')).filter((p) => p !== dirOf(t) + '/manifest.txt').sort();
+  writeFileSync(dirOf(t) + '/manifest.txt', files.map((p) => statSync(p).size + '\t' + p).join('\n') + '\n');
 }
 const refreshContext = (t) => writeGitContext(t, opened(t).head, lastLock(t));
 
@@ -120,11 +127,8 @@ function checks() {
   return { check, done };
 }
 
-// .cursorignore lines that hide .kit/logs/ from agents: the folder itself, or *.log without a !.kit/logs/** re-include.
-function logsHidden(text) {
-  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
-  return lines.filter((l) => /^\/?\.kit(\/logs)?(\/|\/\*\*)?$/.test(l) || (l === '*.log' && !lines.includes('!.kit/logs/**')));
-}
+// .cursorignore lines that hide .kit/logs/ from agents. Evidence files end in .txt, .md, .jsonl or .patch, so *.log patterns do not matter.
+const logsHidden = (text) => text.split(/\r?\n/).map((l) => l.trim()).filter((l) => /^\/?\.kit(\/logs)?(\/|\/\*\*)?$/.test(l));
 
 // Integrity of the installed kit, self-contained in the project: no kit checkout needed locally, in Cloud Agents or in CI.
 function kitCheck() {

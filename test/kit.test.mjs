@@ -165,11 +165,11 @@ test('sync handles a managed file whose existing name differs only in case (APFS
 
 test('sync warns when .cursorignore hides .kit/logs/', () => {
   const kit = kitCopy();
-  for (const bad of ['.kit/', '.kit/logs', '*.log']) {
+  for (const bad of ['.kit/', '.kit/logs', '/.kit/logs/**']) {
     const dir = tmp(); write(dir, '.cursorignore', bad + '\n'); const r = run(kit, dir, 'sync');
     assert.equal(r.status, 0, r.stderr); assert.match(r.stderr, /warning: \.cursorignore hides \.kit\/logs\/ from agents/, bad);
   }
-  for (const fine of ['dist/', '*.log\n!.kit/logs/**']) { const dir = tmp(); write(dir, '.cursorignore', fine + '\n'); assert.doesNotMatch(run(kit, dir, 'sync').stderr, /cursorignore/, fine); }
+  for (const fine of ['dist/', '*.log']) { const dir = tmp(); write(dir, '.cursorignore', fine + '\n'); assert.doesNotMatch(run(kit, dir, 'sync').stderr, /cursorignore/, fine); }
 });
 
 test('header stamping keeps the shebang first on .mjs/.sh and YAML frontmatter first on .md/.mdc', () => {

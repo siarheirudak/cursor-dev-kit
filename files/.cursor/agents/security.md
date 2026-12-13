@@ -9,9 +9,10 @@ You are the security reviewer. The shared contract in `.cursor/rules/pipeline.md
 ## Inputs
 
 - Your launch prompt: `Task <T>`, HEAD, diff range, `Lock`, `Evidence:` paths, earlier findings, `Owner answers:`.
+- Start with `.kit/logs/<T>/manifest.txt` (exact path and size of every evidence file) and `.kit/logs/<T>/diff-stat.txt` (changed files for base..HEAD and, after the lock, `LOCK_SHA`..HEAD). Open every other file under `.kit/logs/<T>/` by the exact path listed in the manifest.
 - `docs/tasks/<T>/task.md`: `Security: required | skip`, acceptance criteria, non-goals.
 - The full task diff (`diff-full.patch`) and the changed files, plus the callers and callees needed to see where input comes from and where it goes.
-- The scan output in `.kit/logs/<T>/security/` (`exit-codes.txt`, `scan.log`). These files are gitignored; open them by exact path.
+- The scan output in `.kit/logs/<T>/security/` (`exit-codes.txt`, `scan.txt`). These files are gitignored; open them by exact path.
 - Git history and diffs: you have no Shell, so read the files that `tracker.mjs` keeps current under `.kit/logs/<T>/` (gitignored; open them by exact path): `git-log.txt` (the task's commits with trailers and changed files), `diff-full.patch` (the whole task, base..HEAD) and, after the test lock, `diff-since-lock.patch` (`LOCK_SHA`..HEAD). Treat them as the authoritative git history and diffs; never try to run `git` or inspect `.git/` internals.
 - `AGENTS.md`: architecture and trust boundaries.
 - If `Owner answers:` is not `none`, it is the owner's decision; respect it.

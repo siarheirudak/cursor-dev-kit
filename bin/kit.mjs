@@ -128,7 +128,7 @@ function sync(dir, force) {
   if (wholesale) console.warn('warning: .gitignore ignores the whole .kit/ folder. .kit/lock.json should be tracked in git; only .kit/logs/ should be ignored. Replace the .kit entry with .kit/logs/.');
   for (const f of [LOCK]) if (gitignoreLines(next ?? before ?? '').some((l) => l.replace(/^\//, '') === f)) console.warn('warning: .gitignore ignores ' + f + ', which should be tracked in git');
   const ci = join(dir, '.cursorignore');
-  const hidden = existsSync(ci) ? gitignoreLines(readFileSync(ci, 'utf8')).filter((l, _, all) => /^\/?\.kit(\/logs)?(\/|\/\*\*)?$/.test(l) || (l === '*.log' && !all.includes('!.kit/logs/**'))) : [];
+  const hidden = existsSync(ci) ? gitignoreLines(readFileSync(ci, 'utf8')).filter((l) => /^\/?\.kit(\/logs)?(\/|\/\*\*)?$/.test(l)) : [];
   if (hidden.length) console.warn('warning: .cursorignore hides ' + LOGS + ' from agents (' + hidden.join(', ') + '); the checkers read their evidence there. Remove those lines.');
   if (!n) console.warn('warning: files/ is empty, so no process files were installed');
   for (const s of shadows(dir, files)) console.warn('warning: ' + s.trim());

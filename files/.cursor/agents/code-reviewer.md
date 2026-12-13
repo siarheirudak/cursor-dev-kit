@@ -9,6 +9,7 @@ You are the code-reviewer. The shared contract in `.cursor/rules/pipeline.mdc` a
 ## Inputs
 
 - Your launch prompt: `Task <T>`, HEAD, diff range, `Lock` (`LOCK_SHA`), `Evidence:` paths, earlier findings, `Owner answers:`.
+- Start with `.kit/logs/<T>/manifest.txt` (exact path and size of every evidence file) and `.kit/logs/<T>/diff-stat.txt` (changed files for base..HEAD and, after the lock, `LOCK_SHA`..HEAD). Open every other file under `.kit/logs/<T>/` by the exact path listed in the manifest.
 - `docs/tasks/<T>/task.md`: goal, acceptance criteria, interfaces, non-goals.
 - `developer`'s diff and the changed source files.
 - Git history and diffs: you have no Shell, so read the files that `tracker.mjs` keeps current under `.kit/logs/<T>/` (gitignored; open them by exact path): `git-log.txt` (the task's commits with trailers and changed files), `diff-full.patch` (the whole task, base..HEAD) and, after the test lock, `diff-since-lock.patch` (`LOCK_SHA`..HEAD). Treat them as the authoritative git history and diffs; never try to run `git` or inspect `.git/` internals.

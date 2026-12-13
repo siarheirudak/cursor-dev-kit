@@ -114,7 +114,11 @@ node scripts/kit/tracker.mjs gate <T|--auto> [--no-evidence]
 - **Git context for the checkers:** `open`, `record` and `lock` refresh these files in `.kit/logs/<T>/`:
   - `git-log.txt`: `git log --stat` from the base HEAD to `HEAD`, with commit messages and trailers;
   - `diff-full.patch`: `git diff <base>..HEAD`, the whole task;
-  - `diff-since-lock.patch`: `git diff <LOCK_SHA>..HEAD`, written once a lock is recorded.
+  - `diff-since-lock.patch`: `git diff <LOCK_SHA>..HEAD`, written once a lock is recorded;
+  - `diff-stat.txt`: `git diff --name-status` for the task and, after the lock, since `LOCK_SHA`;
+  - `manifest.txt`: every file in `.kit/logs/<T>/` with its size in bytes, so the readonly checkers open evidence by exact path.
+
+  Step logs written by `ci-runner` are `.txt` files (`<mode>/<step>.txt`, `security/scan.txt`).
 
 ### Gate
 

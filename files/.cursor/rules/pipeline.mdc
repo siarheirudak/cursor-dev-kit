@@ -11,7 +11,8 @@ Shared contract for the conductor and the 8 roles it launches: architect, tester
 - `docs/tasks/<T>/task.md` is the only tracked task document. It holds the goal, acceptance criteria, `Security: required | skip`, and non-goals or constraints.
 - Runtime logs, the event journal and role reports live in `.kit/logs/<T>/`, which is gitignored. Never commit them and never move them into `docs/tasks/`.
 - `.kit/lock.json` belongs to the kit. No role edits it.
-- `tracker.mjs` keeps `git-log.txt`, `diff-full.patch` and (after the lock) `diff-since-lock.patch` current in `.kit/logs/<T>/` on every `open`, `record` and `lock`. The readonly checkers read these files for git history and diffs instead of running `git` or inspecting `.git/`.
+- Step logs are plain `.txt` files (`<mode>/<step>.txt`, `security/scan.txt`), so common `*.log` ignore patterns never hide them.
+- `tracker.mjs` keeps `git-log.txt`, `diff-full.patch`, (after the lock) `diff-since-lock.patch`, `diff-stat.txt` (changed files) and `manifest.txt` (every file in `.kit/logs/<T>/` with its size) current in `.kit/logs/<T>/` on every `open`, `record` and `lock`. The readonly checkers read these files for git history and diffs instead of running `git` or inspecting `.git/`.
 
 ## Role responsibilities
 
