@@ -384,3 +384,10 @@ test('D0/D1/D2 decision levels are defined, and the conductor never answers an E
   const s = read(KIT, 'files/.cursor/skills/conductor/SKILL.md');
   for (const k of ['**stop and wait**', '**stop immediately**', 'never pick an option yourself', 'never assume a default', 'never pass your own choice in `Owner answers:`']) assert.ok(s.includes(k), k);
 });
+
+test('Cursor Co-authored-by trailer is allowed alongside the single Role trailer', () => {
+  for (const f of ['files/.cursor/rules/pipeline.mdc', 'files/.cursor/agents/auditor.md']) {
+    const t = read(KIT, f); assert.match(t, /`Co-authored-by:`/, f); assert.match(t, /never (names the conductor|`Role: conductor`)/, f);
+    assert.doesNotMatch(t, /none has another trailer|No commit carries any other trailer/, f);
+  }
+});

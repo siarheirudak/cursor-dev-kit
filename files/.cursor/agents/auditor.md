@@ -17,7 +17,7 @@ You are the auditor. The shared contract in `.cursor/rules/pipeline.mdc` applies
 
 ## Checks
 
-1. **Commits:** the history holds the commits of `architect`, `tester` and `developer`, each with the matching trailer `Role: <role>`. One commit per stage, or one per retry loop that a BLOCK caused. Only the conductor creates commits, one per writing-role stage; every commit has exactly one of those three trailers, and none has another trailer or none.
+1. **Commits:** the history holds the commits of `architect`, `tester` and `developer`, each with the matching trailer `Role: <role>`. One commit per stage, or one per retry loop that a BLOCK caused. Only the conductor creates commits, one per writing-role stage; every commit has exactly one `Role:` trailer, one of those three, and never names the conductor (none of them, or more than one, is a defect). The standard `Co-authored-by:` attribution trailer that Cursor adds automatically is allowed alongside the `Role:` trailer; it is not a defect and not a reason to escalate.
 2. **Order:** the commits appear in pipeline order, and each retry loop is visible in `log.md`.
 3. **Role work:** `architect` changed `task.md` and interfaces or stubs only; `tester` changed test files only; `developer` changed production code only.
 4. **Test lock:** `LOCK_SHA` is the `HEAD` that `test-reviewer` approved (compare with the `test-reviewer` report). No file from `tester`'s commit changed after `LOCK_SHA`, unless a later `test-reviewer` approval re-locked the tests.

@@ -60,7 +60,7 @@ When a writing role replies `STATUS: DONE`, commit its work before recording the
 
 1. `git status --porcelain` (including untracked `??` entries) must list only changes that fit the role: `architect` `docs/tasks/<T>/` and interfaces or stubs; `tester` test files; `developer` production code. A change outside the role's boundary is not committed: send the work back to that role as a BLOCK.
 2. `git add -- <paths>`: stage exactly the paths verified in step 1, including untracked files that belong to the role. Never `git add -A` or `git add .`; anything else left in `git status --porcelain` (for example `.DS_Store` or caches) is reported to the owner, not committed.
-3. `git commit -m "<T> <role>: <short summary>" -m "Role: <role>"`. Never use any other trailer.
+3. `git commit -m "<T> <role>: <short summary>" -m "Role: <role>"`. Never add any other trailer yourself; the `Co-authored-by:` trailer that Cursor adds automatically is fine.
 4. Check that the tree is clean and exactly one new commit exists.
 
 On a retry, if the role replies `STATUS: DONE`, `git status --porcelain` is clean and the role already has a commit on this task, its earlier commit stands: do not create an empty commit; record the stage and continue.

@@ -33,7 +33,7 @@ These are process rules. Cursor natively enforces only `readonly: true`, which i
 ## Commits
 
 - The writing roles (`architect`, `tester`, `developer`) only edit their files and never run `git add`, `git commit` or any other git write. They leave their changes uncommitted and reply `STATUS: DONE`.
-- After a writing role replies `STATUS: DONE`, the conductor alone runs `git add` and `git commit`: exactly 1 clean commit per stage (none when a retry changed nothing), with the message trailer `Role: <role>` of the role that did the work. No commit carries any other trailer, and none carries no trailer.
+- After a writing role replies `STATUS: DONE`, the conductor alone runs `git add` and `git commit`: exactly 1 clean commit per stage (none when a retry changed nothing), with the message trailer `Role: <role>` of the role that did the work. Every commit carries exactly one `Role:` trailer, and it never names the conductor. The standard `Co-authored-by:` attribution trailer that Cursor adds to commits automatically is allowed alongside it.
 - `ci-runner` and the checkers never commit. Stage results are recorded by `tracker.mjs` under `.kit/logs/<T>/`.
 
 ## Test lock
