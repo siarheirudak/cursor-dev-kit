@@ -327,3 +327,29 @@ test('tracker check fails when .cursorignore hides .kit/logs/, and passes for un
     const dir = synced(); write(dir, '.cursorignore', fine + '\n'); const r = tracker(dir, ['check']); assert.equal(r.status, 0, fine + '\n' + r.stdout);
   }
 });
+
+test('a task commit without a Role trailer, or with two, fails the gate in both modes', () => {
+  for (const msg of [['-m', 'wip'], ['-m', 'two', '-m', 'Role: developer\nRole: tester']]) {
+    const dir = pipeline(); write(dir, 'src/impl.js', 'developer\nmore\n'); sh(dir, 'git', 'commit', '-q', '-a', ...msg);
+    for (const g of [gate(dir), noEvidence(dir)]) { assert.equal(g.status, 1, g.stdout); assert.match(g.stdout, /FAIL every task commit has exactly one Role trailer: architect, tester or developer \(offending: [0-9a-f]{7}\)/); }
+  }
+});
+
+test('a tester or architect commit after the last developer commit fails the gate in both modes', () => {
+  for (const role of ['tester', 'architect']) {
+    const dir = pipeline(); commitFiles(dir, role, { ['misc/late-' + role + '.txt']: 'late\n' });
+    for (const g of [gate(dir), noEvidence(dir)]) { assert.equal(g.status, 1, g.stdout); assert.match(g.stdout, /FAIL no architect or tester commit after the last developer commit/); }
+  }
+  const ok = pipeline(); assert.match(gate(ok).stdout, /PASS no architect or tester commit after the last developer commit/);
+});
+
+test('gate --auto finds the single task of the branch, and fails on none or several', () => {
+  const dir = pipeline();
+  const g = tracker(dir, ['gate', '--auto']); assert.equal(g.status, 0, g.stdout + g.stderr); assert.match(g.stdout, /^gate --auto: task T-001\n/); assert.match(g.stdout, /GATE: GO/);
+  rmSync(join(dir, '.kit/logs'), { recursive: true });
+  const n = tracker(dir, ['gate', '--auto', '--no-evidence']); assert.equal(n.status, 0, n.stdout + n.stderr); assert.match(n.stdout, /GATE: GO/);
+  commitFiles(dir, 'developer', { 'docs/tasks/T-002/task.md': 'Security: skip\n' });
+  const two = tracker(dir, ['gate', '--auto', '--no-evidence']); assert.equal(two.status, 1); assert.match(two.stderr, /found T-001, T-002/);
+  const none = repo(); commit(none, 'tester'); commit(none, 'developer');
+  const z = tracker(none, ['gate', '--auto', '--no-evidence']); assert.equal(z.status, 1); assert.match(z.stderr, /found none/);
+});

@@ -11,7 +11,8 @@ const USAGE = 'usage: node scripts/kit/tracker.mjs <command>\n'
   + '  open <T> --security <required|skip>   create .kit/logs/<T>/ and write the open event\n'
   + '  lock <T> <sha>                        record the reviewed test commit\n'
   + '  record <T> <stage>                    read a subagent reply on stdin; save the report and the stage event\n'
-  + '  gate <T> [--no-evidence]              check the invariants; print GATE: GO (exit 0) or GATE: NO-GO (exit 1)\n'
+  + '  gate <T|--auto> [--no-evidence]       check the invariants; print GATE: GO (exit 0) or GATE: NO-GO (exit 1)\n'
+  + '                                        --auto takes <T> from the one docs/tasks/<T>/task.md the branch changed\n'
   + '                                        --no-evidence skips the checks that need .kit/logs/ (gitignored, absent in CI)';
 const STAGES = ['architect', 'tester', 'ci-red', 'test-reviewer', 'developer', 'ci-full', 'code-reviewer', 'auditor', 'ci-security', 'security', 'ci-final'];
 const SECURITY_STAGES = ['ci-security', 'security'];
@@ -94,8 +95,8 @@ function record(t, stage) {
 function commits(base) {
   let from = base;
   if (!from) for (const c of ['origin/HEAD', 'origin/main', 'origin/master', 'main', 'master']) { const m = tryGit('merge-base', 'HEAD', c); if (m && m !== tryGit('rev-parse', 'HEAD')) { from = m; break; } }
-  const out = git('log', '--reverse', '--format=%H%x1f%B%x1e', ...(from ? [from + '..HEAD'] : ['HEAD']));
-  let list = out.split('\x1e').map((s) => s.trim()).filter(Boolean).map((s) => { const [sha, body] = s.split('\x1f'); return { sha, roles: [...body.matchAll(/^Role:\s*(\S+)\s*$/gm)].map((m) => m[1]) }; });
+  const out = git('log', '--reverse', '--format=%H%x1f%P%x1f%B%x1e', ...(from ? [from + '..HEAD'] : ['HEAD']));
+  let list = out.split('\x1e').map((s) => s.trim()).filter(Boolean).map((s) => { const [sha, parents, body] = s.split('\x1f'); return { sha, merge: parents.trim().includes(' '), roles: [...body.matchAll(/^Role:\s*(\S+)\s*$/gm)].map((m) => m[1]) }; });
   // Without a recorded base (CI), the task starts at its first commit with a Role trailer.
   if (!from && list.length) { const i = Math.max(0, list.findIndex((c) => c.roles.length)); from = i > 0 ? list[i - 1].sha : tryGit('rev-parse', '--verify', list[0].sha + '^') || EMPTY_TREE; list = list.slice(i); }
   return { list, base: from || EMPTY_TREE };
@@ -144,7 +145,15 @@ function kitCheck() {
   return done('CHECK: OK', 'CHECK: FAILED');
 }
 
+// The task of a branch, for CI: the single docs/tasks/<T>/task.md changed since the task base.
+function autoTask() {
+  const ids = [...new Set(names(commits(null).base, 'HEAD').map((p) => /^docs\/tasks\/([^/]+)\/task\.md$/.exec(p)?.[1]).filter(Boolean))];
+  if (ids.length !== 1) fail('gate --auto: expected exactly one changed docs/tasks/<T>/task.md, found ' + (ids.join(', ') || 'none'));
+  console.log('gate --auto: task ' + ids[0]); return ids[0];
+}
+
 function gate(t, args) {
+  if (t === '--auto') t = autoTask();
   checkId(t); const evidence = !args.includes('--no-evidence');
   const { check, done } = checks();
   const taskFile = 'docs/tasks/' + t + '/task.md';
@@ -157,6 +166,10 @@ function gate(t, args) {
   const idx = WRITERS.map(roleOf);
   check('commits for architect, tester, developer exist', idx.every((i) => i >= 0), 'missing Role trailer: ' + WRITERS.filter((r, k) => idx[k] < 0).join(', '));
   check('commit order is architect, tester, developer', idx.every((i) => i >= 0) && idx[0] < idx[1] && idx[1] < idx[2], 'wrong order');
+  const lastOf = (r) => list.findLastIndex((c) => c.roles.includes(r));
+  check('no architect or tester commit after the last developer commit', idx[2] >= 0 && lastOf('architect') < lastOf('developer') && lastOf('tester') < lastOf('developer'), 'the final task commit must be Role: developer');
+  const badRole = list.filter((c) => !c.merge && !(c.roles.length === 1 && WRITERS.includes(c.roles[0])));
+  check('every task commit has exactly one Role trailer: architect, tester or developer', !badRole.length, 'offending: ' + badRole.map((c) => c.sha.slice(0, 7)).join(', '));
   check('no commit made under the conductor trailer', !list.some((c) => c.roles.includes('conductor')), 'conductor commit found');
   let lockOk = false; try { JSON.parse(readFileSync('.kit/lock.json', 'utf8')); lockOk = true; } catch { /* reported below */ }
   check('.kit/lock.json exists and is valid JSON', lockOk, 'missing or invalid');

@@ -51,7 +51,27 @@ node scripts/kit/tracker.mjs gate <T> --no-evidence
 
 - `check` is read-only. It exits 1 on a missing or changed managed file, a missing, stale or mismatched `.kit/lock.json` (including one written by another kit name), or a project card that shadows a kit role. On success it prints `OK (v<version>, 13 managed files match .kit/lock.json)`.
 - `tracker.mjs check` is the same integrity check without a kit checkout: run from the project root, it verifies every file listed in `.kit/lock.json` against its SHA-256, that no card in `.cursor/agents/` shadows a kit role, and that `.cursorignore` (if present) does not hide `.kit/logs/`. The conductor runs it at setup and before the Draft PR.
-- `gate <T> --no-evidence` runs the gate checks that need only git and the repository (see Gate), for CI where the gitignored `.kit/logs/` is absent.
+- `gate <T> --no-evidence` runs the gate checks that need only git and the repository (see Gate), for CI where the gitignored `.kit/logs/` is absent. `gate --auto` takes `<T>` from the single `docs/tasks/<T>/task.md` the branch changed and fails if it finds none or several.
+
+Minimal GitHub Actions workflow (check out the real PR head with full history, not the synthetic merge commit):
+
+```yaml
+name: kit
+on: pull_request
+jobs:
+  kit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/kit/tracker.mjs check
+      - run: node scripts/kit/tracker.mjs gate --auto --no-evidence
+```
 
 ## The pipeline
 
@@ -85,7 +105,7 @@ node scripts/kit/tracker.mjs check
 node scripts/kit/tracker.mjs open <T> --security <required|skip>
 node scripts/kit/tracker.mjs record <T> <stage>   # full subagent reply on stdin
 node scripts/kit/tracker.mjs lock <T> <sha>       # HEAD approved by test-reviewer
-node scripts/kit/tracker.mjs gate <T> [--no-evidence]
+node scripts/kit/tracker.mjs gate <T|--auto> [--no-evidence]
 ```
 
 - `open` creates `.kit/logs/<T>/` and records the base HEAD, branch and security mode.
@@ -104,7 +124,7 @@ node scripts/kit/tracker.mjs gate <T> [--no-evidence]
 | --- | --- | --- |
 | `task.md` declares `Security: required \| skip` | yes | yes |
 | Working tree clean (tracked files) | yes | yes |
-| Commits with `Role: architect`, `Role: tester`, `Role: developer` exist, in that order; no commit whose trailer names the conductor | yes | yes |
+| Commits with `Role: architect`, `Role: tester`, `Role: developer` exist, in that order; the final task commit is `Role: developer`; every non-merge task commit has exactly one of these trailers; no commit whose trailer names the conductor | yes | yes |
 | `docs/tasks/` changed only by `Role: architect` commits | yes | yes |
 | `.kit/lock.json` exists and is valid JSON | yes | yes |
 | No protected process file changed in the task (`AGENTS.md`, `.cursor/`, `.github/`, `.kit/`, `scripts/kit/`) | yes | yes |
