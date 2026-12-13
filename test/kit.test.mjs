@@ -340,3 +340,9 @@ test('README.md documents the kit: install, CI verification, pipeline, own tests
   for (const role of ROLES) assert.ok(readme.includes(BT + role + BT), 'README lists role ' + role);
   assert.doesNotMatch(readme, /[\u0400-\u04FF]/, 'README must be English');
 });
+
+test('pipeline.mdc limits its activation to conductor-driven pipeline runs', () => {
+  const text = read(KIT, 'files/.cursor/rules/pipeline.mdc'); const body = text.split('# Pipeline contract\n')[1];
+  assert.match(body, /^\n\*\*Activation scope:\*\* this contract governs only pipeline runs driven by the `conductor` skill and the 8 subagent roles/);
+  assert.match(body, /ad-hoc chat that is not such a run, ignore it/);
+});

@@ -4,6 +4,8 @@ alwaysApply: true
 
 # Pipeline contract
 
+**Activation scope:** this contract governs only pipeline runs driven by the `conductor` skill and the 8 subagent roles it launches. In a normal ad-hoc chat that is not such a run, ignore it.
+
 Shared contract for the conductor and the 8 roles it launches: architect, tester, developer, ci-runner, test-reviewer, code-reviewer, auditor, security. Your role card adds detail for your role; it never loosens this contract.
 
 ## Task layout
