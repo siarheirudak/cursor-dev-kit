@@ -37,7 +37,7 @@ node <kit>/bin/kit.mjs sync <project-dir>
 - `.gitignore`: adds the line `.kit/logs/` if missing (creates the file if needed);
 - `AGENTS.md`: a starter with `## Project overview` and `## Commands`, only if `AGENTS.md` does not exist. An existing `AGENTS.md` is never touched.
 
-`sync` is idempotent. It refuses to overwrite a managed file that was edited by hand, unless you pass `--force`. Fill in `## Commands` in `AGENTS.md` (`test`, `lint`, `typecheck`, `build`) so `ci-runner` knows what to run.
+`sync` is idempotent. It refuses to overwrite a managed file that was edited by hand, unless you pass `--force`. On case-insensitive file systems (macOS APFS, Windows NTFS) a managed file whose existing name differs only in letter case (for example `Auditor.md`) is a conflict; `--force` replaces it with the canonical name. `sync` warns when `.cursorignore` hides `.kit/logs/` from agents. Fill in `## Commands` in `AGENTS.md` (`test`, `lint`, `typecheck`, `build`) so `ci-runner` knows what to run.
 
 `.kit/` holds only `lock.json` (tracked) and `logs/` (ignored by git).
 
@@ -45,11 +45,33 @@ node <kit>/bin/kit.mjs sync <project-dir>
 
 ```
 node <kit>/bin/kit.mjs check <project-dir>
+node scripts/kit/tracker.mjs check
 node scripts/kit/tracker.mjs gate <T> --no-evidence
 ```
 
 - `check` is read-only. It exits 1 on a missing or changed managed file, a missing, stale or mismatched `.kit/lock.json` (including one written by another kit name), or a project card that shadows a kit role. On success it prints `OK (v<version>, 13 managed files match .kit/lock.json)`.
-- `gate <T> --no-evidence` runs the gate checks that need only git and the repository (see Gate), for CI where the gitignored `.kit/logs/` is absent.
+- `tracker.mjs check` is the same integrity check without a kit checkout: run from the project root, it verifies every file listed in `.kit/lock.json` against its SHA-256, that no card in `.cursor/agents/` shadows a kit role, and that `.cursorignore` (if present) does not hide `.kit/logs/`. The conductor runs it at setup and before the Draft PR.
+- `gate <T> --no-evidence` runs the gate checks that need only git and the repository (see Gate), for CI where the gitignored `.kit/logs/` is absent. `gate --auto` takes `<T>` from the single `docs/tasks/<T>/task.md` the branch changed and fails if it finds none or several.
+
+Minimal GitHub Actions workflow (check out the real PR head with full history, not the synthetic merge commit):
+
+```yaml
+name: kit
+on: pull_request
+jobs:
+  kit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/kit/tracker.mjs check
+      - run: node scripts/kit/tracker.mjs gate --auto --no-evidence
+```
 
 ## The pipeline
 
@@ -61,7 +83,7 @@ The conductor moves a task through the stages, launches one role at a time, and 
 | `tester` | writes | Writes failing tests from the acceptance criteria. |
 | `developer` | writes | Writes production code that makes the reviewed tests pass. |
 | `ci-runner` | runs | Runs the commands from `AGENTS.md` in modes `red`, `full`, `security`, `final`; writes logs and `exit-codes.txt` only to `.kit/logs/<T>/`. |
-| `test-reviewer` | `readonly: true` | Reviews the tests; on DONE gives `LOCK_SHA`, the reviewed test commit. |
+| `test-reviewer` | `readonly: true` | Reviews the tests; on DONE gives `LOCK_SHA`, the exact `HEAD` it approved (spec and tests frozen before `developer`). |
 | `code-reviewer` | `readonly: true` | Reviews the code and the diff since `LOCK_SHA`; on DONE gives `RISK`. |
 | `auditor` | `readonly: true` | Audits commit history, trailers, the test lock and evidence. |
 | `security` | `readonly: true` | Security review, only if `Security: required`. |
@@ -74,24 +96,30 @@ Key rules:
 - The 4 checkers have `readonly: true`, enforced by Cursor, so they cannot run Shell or git. They read the git context files that `tracker.mjs` writes (see below).
 - Runtime logs, reports and tracker events live in `.kit/logs/<T>/`, which is gitignored. Only `docs/tasks/<T>/task.md` and the role commits go into git.
 - A BLOCK goes back to the role that owns the defect (at most 3 loops per stage); an ESCALATE pauses for the owner, and the owner's answer is passed to the re-run in `Owner answers:`.
-- After `GATE: GO` and a passing `check`, the conductor opens a Draft PR. Only the human owner approves and merges.
+- After `GATE: GO` and a passing `tracker.mjs check`, the conductor pushes the branch and opens a Draft PR. Only the human owner approves and merges.
 
 ## Tracker
 
 ```
+node scripts/kit/tracker.mjs check
 node scripts/kit/tracker.mjs open <T> --security <required|skip>
-node scripts/kit/tracker.mjs record <T> <stage>   # full subagent reply on stdin
-node scripts/kit/tracker.mjs lock <T> <sha>       # reviewed test commit from test-reviewer
-node scripts/kit/tracker.mjs gate <T> [--no-evidence]
+node scripts/kit/tracker.mjs record <T> <stage> [--file <path>]   # full subagent reply from <path>, else stdin
+node scripts/kit/tracker.mjs lock <T> <sha>       # HEAD approved by test-reviewer
+node scripts/kit/tracker.mjs gate <T|--auto> [--no-evidence]
 ```
 
 - `open` creates `.kit/logs/<T>/` and records the base HEAD, branch and security mode.
-- `record` saves the reply as `reports/<stage>.md` and appends to `events.jsonl` and `log.md`. It reads the last `STATUS: DONE | BLOCK | ESCALATE`, `LOCK_SHA:` and `RISK:`, also when the field is glued to the previous sentence; an unfilled `DONE | BLOCK | ESCALATE` template is rejected.
-- `lock` records the reviewed test commit.
+- `record` saves the reply as `reports/<stage>.md` (latest) and as an immutable numbered copy `reports/<seq>-<stage>-<STATUS>.md` (for example `reports/03-ci-red-BLOCK.md`), appends to `events.jsonl` and `log.md`, and prints `blocks=<n>/3` for the stage. It reads the last `STATUS: DONE | BLOCK | ESCALATE`, `LOCK_SHA:` and `RISK:`, also when the field is glued to the previous sentence. Field names are case-sensitive (uppercase), so prose like `git status: done` never counts; an unfilled `DONE | BLOCK | ESCALATE` template is rejected; `test-reviewer` DONE needs `LOCK_SHA:` and `code-reviewer` DONE needs `RISK:`.
+- `open` refuses to start while `## Commands` in `AGENTS.md` still holds a `<command ...>` placeholder.
+- `lock` records the `HEAD` approved by `test-reviewer`; a later approval (for example after `Owner clarifications`) re-locks at the new `HEAD`.
 - **Git context for the checkers:** `open`, `record` and `lock` refresh these files in `.kit/logs/<T>/`:
   - `git-log.txt`: `git log --stat` from the base HEAD to `HEAD`, with commit messages and trailers;
   - `diff-full.patch`: `git diff <base>..HEAD`, the whole task;
-  - `diff-since-lock.patch`: `git diff <LOCK_SHA>..HEAD`, written once a lock is recorded.
+  - `diff-since-lock.patch`: `git diff <LOCK_SHA>..HEAD`, written once a lock is recorded;
+  - `diff-stat.txt`: `git diff --name-status` for the task and, after the lock, since `LOCK_SHA`;
+  - `manifest.txt`: every file in `.kit/logs/<T>/` with its size in bytes, so the readonly checkers open evidence by exact path.
+
+  Step logs written by `ci-runner` are `.txt` files (`<mode>/<step>.txt`, `security/scan.txt`).
 
 ### Gate
 
@@ -100,10 +128,11 @@ node scripts/kit/tracker.mjs gate <T> [--no-evidence]
 | Check | Local `gate` | `gate --no-evidence` |
 | --- | --- | --- |
 | `task.md` declares `Security: required \| skip` | yes | yes |
-| Working tree clean (tracked files) | yes | yes |
-| Commits with `Role: architect`, `Role: tester`, `Role: developer` exist, in that order; no commit whose trailer names the conductor | yes | yes |
+| Working tree clean: no uncommitted or untracked file outside gitignored paths such as `.kit/logs/` | yes | yes |
+| Commits with `Role: architect`, `Role: tester`, `Role: developer` exist, in that order; the final task commit is `Role: developer`; every non-merge task commit has exactly one of these trailers; no commit whose trailer names the conductor | yes | yes |
+| `docs/tasks/` changed only by `Role: architect` commits | yes | yes |
 | `.kit/lock.json` exists and is valid JSON | yes | yes |
-| No protected process file changed in the task (`AGENTS.md`, `.cursor/`, `.github/`, `.kit/`, `scripts/kit/`) | yes | yes |
+| No protected process file changed in the task (`AGENTS.md`, `.cursor/`, `.kit/`, `scripts/kit/` and every managed file in `.kit/lock.json`, such as `.github/pull_request_template.md`; `.github/workflows/` stays editable) | yes | yes |
 | Files changed by `tester` are unchanged after the test lock | yes, lock from the lock event | yes, lock = last `Role: tester` commit |
 | Open event matches `task.md`; every required stage's latest status is DONE and its report exists; lock event is an ancestor of `HEAD` | yes | skipped |
 | CI exit codes | yes | skipped |
@@ -116,7 +145,7 @@ Exit codes are read from `.kit/logs/<T>/<mode>/exit-codes.txt`. A step may be `s
 node scripts/kit/security-scan.mjs [targetDir]
 ```
 
-Looks for hardcoded secrets (private keys, cloud, GitHub and Slack tokens, `sk-` keys, JWTs, assigned secrets or passwords) and risky patterns. Skips `.git/`, `node_modules/`, `.kit/`, `scripts/kit/`, binary files and files over 1 MB. Exit 0 when clean, 1 on findings, 2 on a usage error. Findings are leads for the `security` role or a human, not proofs.
+Looks for hardcoded secrets (private keys, AWS, Google API, GitHub, GitLab and Slack tokens, `sk-` keys including `sk-ant-` and `sk-proj-`, JWTs, database URLs with a password, assigned secrets or passwords, several per line) and risky patterns. Inside a git work tree it scans the files `git ls-files --cached --others --exclude-standard` lists, so `.gitignore` applies; outside git it walks the directory. It always skips `.git/`, `node_modules/`, `.kit/`, build output and caches (`dist/`, `build/`, `out/`, `.next/`, `.nuxt/`, `coverage/`, `target/`, `.venv/`, `venv/`, `vendor/`, `__pycache__/`), `scripts/kit/`, binary files and files over 1 MB. Exit 0 when the scan completed, with or without findings; exit 2 on a usage error. Findings are leads for the `security` role or a human, not proofs.
 
 ## Develop the kit
 

@@ -111,9 +111,9 @@ test('sync refuses to overwrite a pre-existing unmanaged file at a managed path 
 test('sync removes obsolete previously-managed files; refuses if one was hand-edited, unless --force', () => {
   const drop = (root) => rmSync(join(root, 'files/.github/pull_request_template.md'));
   const kit = kitCopy(); const dir = tmp(); run(kit, dir, 'sync');
-  const v2 = kitCopy(drop, '0.2.0');
+  const v2 = kitCopy(drop, '99.0.0');
   const r = run(v2, dir, 'sync'); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /removed \.github\/pull_request_template\.md/);
-  assert.ok(!existsSync(join(dir, '.github/pull_request_template.md'))); assert.equal(lockOf(dir).kit.version, '0.2.0');
+  assert.ok(!existsSync(join(dir, '.github/pull_request_template.md'))); assert.equal(lockOf(dir).kit.version, '99.0.0');
   assert.equal(run(v2, dir, 'check').status, 0);
 
   const d2 = tmp(); run(kit, d2, 'sync');
@@ -148,9 +148,28 @@ test('check is read-only and fails on drift: modified file, deleted file, missin
   write(dir, '.cursor/agents/my-dev.md', '---\nname: developer\ndescription: local copy\n---\nDo anything.\n');
   c = run(kit, dir, 'check'); assert.equal(c.status, 1); assert.match(c.stderr, /shadow {4}\.cursor\/agents\/my-dev\.md claims kit role "developer"/);
   rmSync(join(dir, '.cursor/agents/my-dev.md'));
-  write(dir, '.cursor/agents/Auditor.md', '---\nname: x\n---\n'); assert.match(run(kit, dir, 'check').stderr, /claims kit role "auditor"/);
-  rmSync(join(dir, '.cursor/agents/Auditor.md'));
+  write(dir, '.cursor/agents/auditor-custom.md', '---\nname: Auditor\n---\n'); assert.match(run(kit, dir, 'check').stderr, /auditor-custom\.md claims kit role "auditor"/);
+  rmSync(join(dir, '.cursor/agents/auditor-custom.md'));
   write(dir, '.cursor/agents/release-notes.md', '---\nname: release-notes\n---\n'); assert.equal(run(kit, dir, 'check').status, 0);
+});
+
+test('sync handles a managed file whose existing name differs only in case (APFS/NTFS): refused without --force, canonical casing with --force', () => {
+  const kit = kitCopy(); const dir = tmp(); write(dir, '.cursor/agents/Auditor.md', '---\nname: auditor\n---\nold\n');
+  const r = run(kit, dir, 'sync'); assert.equal(r.status, 1);
+  assert.match(r.stderr, /\.cursor\/agents\/auditor\.md: exists as \.cursor\/agents\/Auditor\.md \(differs only in letter case\)/);
+  assert.ok(!existsSync(join(dir, '.kit/lock.json')), 'nothing written');
+  const f = run(kit, dir, 'sync', '--force'); assert.equal(f.status, 0, f.stderr);
+  const agents = readdirSync(join(dir, '.cursor/agents')); assert.ok(agents.includes('auditor.md'), agents.join()); assert.ok(!agents.includes('Auditor.md'), agents.join());
+  assert.match(read(dir, '.cursor/agents/auditor.md'), HEADER); assert.equal(run(kit, dir, 'check').status, 0);
+});
+
+test('sync warns when .cursorignore hides .kit/logs/', () => {
+  const kit = kitCopy();
+  for (const bad of ['.kit/', '.kit/logs', '/.kit/logs/**']) {
+    const dir = tmp(); write(dir, '.cursorignore', bad + '\n'); const r = run(kit, dir, 'sync');
+    assert.equal(r.status, 0, r.stderr); assert.match(r.stderr, /warning: \.cursorignore hides \.kit\/logs\/ from agents/, bad);
+  }
+  for (const fine of ['dist/', '*.log']) { const dir = tmp(); write(dir, '.cursorignore', fine + '\n'); assert.doesNotMatch(run(kit, dir, 'sync').stderr, /cursorignore/, fine); }
 });
 
 test('header stamping keeps the shebang first on .mjs/.sh and YAML frontmatter first on .md/.mdc', () => {
@@ -280,7 +299,7 @@ test('all 8 role cards exist, carry name/description frontmatter matching the fi
   }
   assert.deepEqual(readonly.sort(), [...CHECKERS].sort());
   for (const role of ['architect', 'tester', 'developer']) assert.ok(read(KIT, 'files/.cursor/agents/' + role + '.md').includes(BT + 'Role: ' + role + BT), role + ' commit trailer');
-  assert.match(read(KIT, 'files/.cursor/agents/test-reviewer.md'), /LOCK_SHA: <exact git commit sha of tester's commit>/);
+  assert.match(read(KIT, 'files/.cursor/agents/test-reviewer.md'), /LOCK_SHA: <exact git commit sha of HEAD>/);
   assert.match(read(KIT, 'files/.cursor/agents/code-reviewer.md'), /RISK: low \| medium \| high/);
   assert.match(read(KIT, 'files/.cursor/agents/code-reviewer.md'), /git diff <LOCK_SHA>\.\.HEAD/);
   const ci = read(KIT, 'files/.cursor/agents/ci-runner.md');
@@ -320,4 +339,55 @@ test('README.md documents the kit: install, CI verification, pipeline, own tests
   for (const k of ['node <kit>/bin/kit.mjs sync <project-dir>', 'node <kit>/bin/kit.mjs check <project-dir>', 'node scripts/kit/tracker.mjs gate <T> --no-evidence', 'npm test', '.kit/lock.json', '.kit/logs/', 'AGENTS.md', '13 managed', 'readonly: true', 'Role: <role>']) assert.ok(readme.includes(k), 'README mentions ' + k);
   for (const role of ROLES) assert.ok(readme.includes(BT + role + BT), 'README lists role ' + role);
   assert.doesNotMatch(readme, /[\u0400-\u04FF]/, 'README must be English');
+});
+
+test('pipeline.mdc limits its activation to conductor-driven pipeline runs', () => {
+  const text = read(KIT, 'files/.cursor/rules/pipeline.mdc'); const body = text.split('# Pipeline contract\n')[1];
+  assert.match(body, /^\n\*\*Activation scope:\*\* this contract governs only pipeline runs driven by the `conductor` skill and the 8 subagent roles/);
+  assert.match(body, /ad-hoc chat that is not such a run, ignore it/);
+});
+
+test('test-reviewer and code-reviewer put LOCK_SHA or RISK before STATUS, and STATUS strictly on the final line', () => {
+  for (const [role, fieldLine] of [['test-reviewer', 'LOCK_SHA: <exact git commit sha of HEAD>'], ['code-reviewer', 'RISK: low | medium | high']]) {
+    const reply = read(KIT, 'files/.cursor/agents/' + role + '.md').split('## Reply')[1];
+    const block = /```\n([\s\S]*?)\n```/.exec(reply)[1].split('\n');
+    assert.deepEqual(block.slice(-3), [fieldLine, '', 'STATUS: DONE | BLOCK | ESCALATE'], role);
+    assert.equal((reply.match(/STATUS: DONE \| BLOCK \| ESCALATE/g) || []).length, 1, role + ' shows one STATUS template');
+  }
+});
+
+test('architect must create compilable stubs for new symbols that tests import', () => {
+  const card = read(KIT, 'files/.cursor/agents/architect.md');
+  assert.match(card, /3\. Whenever the task introduces new modules, functions, methods, classes or types that tests will import, you must create minimal compilable interfaces or stubs/);
+  assert.ok(card.includes('Error("not implemented")')); assert.match(card, /`lint`, `typecheck` and `build` at exit 0 in `ci-red`/);
+  assert.doesNotMatch(card, /Optionally create/);
+});
+
+test('version 0.2.0 is consistent: package.json, the synced lock and every GENERATED BY stamp', () => {
+  assert.equal(VERSION, '0.2.0');
+  const dir = tmp(); const r = run(KIT, dir, 'sync'); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /sync: v0\.2\.0, 13 managed files/);
+  assert.equal(lockOf(dir).kit.version, '0.2.0');
+  for (const f of REAL) assert.ok(read(dir, f).includes('GENERATED BY cursor-dev-kit v0.2.0 — DO NOT EDIT'), f);
+  assert.match(run(KIT, dir, 'check').stdout, /check: OK \(v0\.2\.0, 13 managed files/);
+});
+
+test('the conductor stages verified paths explicitly and opens the Draft PR from a body file', () => {
+  const skill = read(KIT, 'files/.cursor/skills/conductor/SKILL.md');
+  assert.ok(skill.includes(BT + 'git add -- <paths>' + BT)); assert.match(skill, /Never `git add -A`/); assert.doesNotMatch(skill, /^\d\. `git add -A`/m);
+  assert.ok(skill.includes('gh pr create --draft --title "<T>: <short title>" --body-file .kit/logs/<T>/pr-body.md'));
+});
+
+test('D0/D1/D2 decision levels are defined, and the conductor never answers an ESCALATE itself', () => {
+  const p = read(KIT, 'files/.cursor/rules/pipeline.mdc');
+  assert.match(p, /### Decision and escalation levels \(D0 \/ D1 \/ D2\)/);
+  for (const k of ['D0 (routine choices)', 'D1 (assumptions and confidence)', 'D2 (owner decisions)', 'Mandatory `STATUS: ESCALATE`', 'recommended option']) assert.ok(p.includes(k), k);
+  const s = read(KIT, 'files/.cursor/skills/conductor/SKILL.md');
+  for (const k of ['**stop and wait**', '**stop immediately**', 'never pick an option yourself', 'never assume a default', 'never pass your own choice in `Owner answers:`']) assert.ok(s.includes(k), k);
+});
+
+test('Cursor Co-authored-by trailer is allowed alongside the single Role trailer', () => {
+  for (const f of ['files/.cursor/rules/pipeline.mdc', 'files/.cursor/agents/auditor.md']) {
+    const t = read(KIT, f); assert.match(t, /`Co-authored-by:`/, f); assert.match(t, /never (names the conductor|`Role: conductor`)/, f);
+    assert.doesNotMatch(t, /none has another trailer|No commit carries any other trailer/, f);
+  }
 });

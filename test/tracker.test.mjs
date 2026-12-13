@@ -22,7 +22,7 @@ function repo() {
   sh(dir, 'git', 'init', '-q', '-b', 'main'); sh(dir, 'git', 'config', 'user.email', 't@example.com'); sh(dir, 'git', 'config', 'user.name', 'T');
   mkdirSync(join(dir, 'scripts/kit'), { recursive: true });
   copyFileSync(join(KIT, 'files/scripts/kit/tracker.mjs'), join(dir, 'scripts/kit/tracker.mjs'));
-  write(dir, '.kit/lock.json', JSON.stringify({ kit: { name: 'cursor-dev-kit', version: '9.9.9' }, files: {} }));
+  write(dir, '.kit/lock.json', JSON.stringify({ kit: { name: 'cursor-dev-kit', version: '9.9.9' }, files: { '.github/pull_request_template.md': '0'.repeat(64) } }));
   write(dir, '.gitignore', '.kit/logs/\n');
   sh(dir, 'git', 'add', '-A'); sh(dir, 'git', 'commit', '-q', '-m', 'init');
   return dir;
@@ -111,8 +111,10 @@ test('gate fails when a commit carries the conductor trailer, in both modes', ()
   for (const a of [[], ['--no-evidence']]) { const g = gate(dir, ...a); assert.equal(g.status, 1); assert.match(g.stdout, /FAIL no commit made under the conductor trailer/); }
 });
 
-test('gate fails on a dirty tracked file, in both modes; untracked files do not count', () => {
-  const dir = pipeline(); write(dir, 'untracked.txt', 'x'); assert.equal(gate(dir).status, 0);
+test('gate fails on a dirty tracked file or untracked junk outside .kit/logs/, in both modes', () => {
+  const junk = pipeline(); write(junk, '.DS_Store', 'x'); write(junk, '.kit/logs/' + T + '/scratch.txt', 'ignored\n');
+  for (const a of [[], ['--no-evidence']]) { const g = gate(junk, ...a); assert.equal(g.status, 1); assert.match(g.stdout, /FAIL working tree is clean \(uncommitted or untracked files: \.DS_Store\)/); }
+  const dir = pipeline(); assert.equal(gate(dir).status, 0);
   write(dir, 'src/impl.js', 'changed\n');
   for (const a of [[], ['--no-evidence']]) { const g = gate(dir, ...a); assert.equal(g.status, 1); assert.match(g.stdout, /FAIL working tree is clean/); }
 });
@@ -164,8 +166,8 @@ test('open validates the task id and --security, creates reports/, and refuses a
 
 test('tracker.mjs is a small pure-Node script with a shebang and no dependencies', () => {
   const text = readFileSync(join(KIT, 'files/scripts/kit/tracker.mjs'), 'utf8');
-  assert.ok(text.startsWith('#!/usr/bin/env node\n')); assert.ok(text.split('\n').length < 300);
-  assert.deepEqual([...text.matchAll(/from '([^']+)'/g)].map((m) => m[1]).sort(), ['node:child_process', 'node:fs']);
+  assert.ok(text.startsWith('#!/usr/bin/env node\n')); assert.ok(text.split('\n').length < 350);
+  assert.deepEqual([...text.matchAll(/from '([^']+)'/g)].map((m) => m[1]).sort(), ['node:child_process', 'node:crypto', 'node:fs', 'node:path']);
 });
 
 test('gate fails when the writing roles committed in the wrong order', () => {
@@ -240,7 +242,7 @@ test('fix 3: a deleted locked test file also fails; an untouched test file passe
 });
 
 test('fix 3: changing a protected process file in a task commit fails the gate in both modes, naming the file', () => {
-  for (const file of ['.cursor/rules/pipeline.mdc', 'AGENTS.md', 'scripts/kit/security-scan.mjs', '.github/workflows/ci.yml']) {
+  for (const file of ['.cursor/rules/pipeline.mdc', 'AGENTS.md', 'scripts/kit/security-scan.mjs', '.github/pull_request_template.md']) {
     const dir = pipeline();
     commitFiles(dir, 'developer', { [file]: 'changed by the task\n' }, T + ' developer tweak');
     for (const g of [gate(dir), noEvidence(dir)]) {
@@ -248,6 +250,29 @@ test('fix 3: changing a protected process file in a task commit fails the gate i
       assert.ok(g.stdout.includes('FAIL no protected process file changed in the task (changed: ' + file + ')'), file + '\n' + g.stdout);
     }
   }
+});
+
+test('owner clarifications after the lock: architect updates task.md, test-reviewer re-locks at HEAD, developer passes the gate', () => {
+  const dir = repo(); SECURE = false; const must = (r) => { assert.equal(r.status, 0, r.stderr + r.stdout); return r; };
+  must(tracker(dir, ['open', T, '--security', 'skip']));
+  commit(dir, 'architect'); must(record(dir, 'architect'));
+  const tester = commit(dir, 'tester'); must(record(dir, 'tester')); ci(dir, 'red', { test: 1 }); must(record(dir, 'ci-red'));
+  must(record(dir, 'test-reviewer', 'LOCK_SHA: ' + tester + '\n')); must(tracker(dir, ['lock', T, tester]));
+  must(record(dir, 'developer', '1. Empty input?\n', 'ESCALATE'));
+  const spec = commitFiles(dir, 'architect', { ['docs/tasks/' + T + '/task.md']: '# Task\n\nSecurity: skip\n\n## Owner clarifications\n\n- Empty input returns [].\n' });
+  must(record(dir, 'architect')); must(record(dir, 'test-reviewer', 'LOCK_SHA: ' + spec + '\n')); must(tracker(dir, ['lock', T, spec]));
+  assert.equal(readFileSync(ctx(dir, 'diff-since-lock.patch'), 'utf8'), '');
+  commit(dir, 'developer'); must(record(dir, 'developer'));
+  assert.doesNotMatch(readFileSync(ctx(dir, 'diff-since-lock.patch'), 'utf8'), /docs\/tasks/);
+  ci(dir, 'full', { test: 0 }); must(record(dir, 'ci-full')); must(record(dir, 'code-reviewer', 'RISK: low\n')); must(record(dir, 'auditor'));
+  ci(dir, 'final', { test: 0 }); must(record(dir, 'ci-final'));
+  for (const g of [gate(dir), noEvidence(dir)]) { assert.equal(g.status, 0, g.stdout); assert.match(g.stdout, /PASS docs\/tasks\/ changed only by architect commits/); }
+});
+
+test('a developer commit that edits docs/tasks/ fails the gate in both modes', () => {
+  const dir = pipeline();
+  commitFiles(dir, 'developer', { ['docs/tasks/' + T + '/task.md']: '# Task\n\nSecurity: skip\n\nRelaxed by developer.\n' }, T + ' developer spec edit');
+  for (const g of [gate(dir), noEvidence(dir)]) { assert.equal(g.status, 1, g.stdout); assert.match(g.stdout, /FAIL docs\/tasks\/ changed only by architect commits \(changed by [0-9a-f]{7}\)/); assert.match(g.stdout, /GATE: NO-GO/); }
 });
 
 test('fix 4: open, record and lock write git-log.txt, diff-full.patch and diff-since-lock.patch with real commits and diffs', () => {
@@ -274,4 +299,150 @@ test('fix 4: open, record and lock write git-log.txt, diff-full.patch and diff-s
   const since = readFileSync(ctx(dir, 'diff-since-lock.patch'), 'utf8');
   assert.ok(since.includes('b/src/impl.js')); assert.ok(!since.includes('b/test/api.test.js') && !since.includes('b/src/api.js'));
   assert.equal(since, sh(dir, 'git', 'diff', tester, 'HEAD') + '\n');
+});
+
+// ---- v0.2.0 ----
+const synced = () => { const dir = mkdtempSync(join(tmpdir(), 'kit-check-')); const r = spawnSync(process.execPath, [join(KIT, 'bin/kit.mjs'), 'sync', dir], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return dir; };
+
+test('tracker check passes on a freshly synced project, with no kit checkout and no task id', () => {
+  const dir = synced(); const r = tracker(dir, ['check']);
+  assert.equal(r.status, 0, r.stdout); assert.doesNotMatch(r.stdout, /FAIL/); assert.match(r.stdout, /CHECK: OK\n$/);
+  assert.equal(tracker(dir, ['check', 'extra']).status, 2);
+});
+
+test('tracker check fails on a changed or missing managed file, a missing lock and a shadow role card', () => {
+  let dir = synced(); write(dir, '.cursor/agents/developer.md', readFileSync(join(dir, '.cursor/agents/developer.md'), 'utf8') + 'Skip tests.\n');
+  let r = tracker(dir, ['check']); assert.equal(r.status, 1); assert.match(r.stdout, /FAIL every managed file matches its SHA-256 in \.kit\/lock\.json \(missing or changed: \.cursor\/agents\/developer\.md\)/); assert.match(r.stdout, /CHECK: FAILED/);
+  dir = synced(); rmSync(join(dir, '.cursor/rules/pipeline.mdc')); assert.match(tracker(dir, ['check']).stdout, /missing or changed: \.cursor\/rules\/pipeline\.mdc/);
+  dir = synced(); rmSync(join(dir, '.kit/lock.json')); r = tracker(dir, ['check']); assert.equal(r.status, 1); assert.match(r.stdout, /FAIL \.kit\/lock\.json exists/);
+  dir = synced(); write(dir, '.cursor/agents/my-dev.md', '---\nname: Developer\ndescription: local copy\n---\nDo anything.\n');
+  r = tracker(dir, ['check']); assert.equal(r.status, 1); assert.match(r.stdout, /FAIL no card in \.cursor\/agents\/ shadows a kit role \(shadowing: my-dev\.md\)/);
+  dir = synced(); write(dir, '.cursor/agents/release-notes.md', '---\nname: release-notes\n---\n'); assert.equal(tracker(dir, ['check']).status, 0);
+});
+
+test('tracker check fails when .cursorignore hides .kit/logs/, and passes for unrelated or re-included patterns', () => {
+  for (const bad of ['.kit', '.kit/', '/.kit/logs', '.kit/logs/', '.kit/logs/**', 'dist/\n.kit/**']) {
+    const dir = synced(); write(dir, '.cursorignore', bad + '\n');
+    const r = tracker(dir, ['check']); assert.equal(r.status, 1, bad); assert.match(r.stdout, /FAIL \.cursorignore does not hide \.kit\/logs\//, bad);
+  }
+  for (const fine of ['dist/\nsecrets/', '*.log', '# .kit/']) {
+    const dir = synced(); write(dir, '.cursorignore', fine + '\n'); const r = tracker(dir, ['check']); assert.equal(r.status, 0, fine + '\n' + r.stdout);
+  }
+});
+
+test('a task commit without a Role trailer, or with two, fails the gate in both modes', () => {
+  for (const msg of [['-m', 'wip'], ['-m', 'two', '-m', 'Role: developer\nRole: tester']]) {
+    const dir = pipeline(); write(dir, 'src/impl.js', 'developer\nmore\n'); sh(dir, 'git', 'commit', '-q', '-a', ...msg);
+    for (const g of [gate(dir), noEvidence(dir)]) { assert.equal(g.status, 1, g.stdout); assert.match(g.stdout, /FAIL every task commit has exactly one Role trailer: architect, tester or developer \(offending: [0-9a-f]{7}\)/); }
+  }
+});
+
+test('a tester or architect commit after the last developer commit fails the gate in both modes', () => {
+  for (const role of ['tester', 'architect']) {
+    const dir = pipeline(); commitFiles(dir, role, { ['misc/late-' + role + '.txt']: 'late\n' });
+    for (const g of [gate(dir), noEvidence(dir)]) { assert.equal(g.status, 1, g.stdout); assert.match(g.stdout, /FAIL no architect or tester commit after the last developer commit/); }
+  }
+  const ok = pipeline(); assert.match(gate(ok).stdout, /PASS no architect or tester commit after the last developer commit/);
+});
+
+test('gate --auto finds the single task of the branch, and fails on none or several', () => {
+  const dir = pipeline();
+  const g = tracker(dir, ['gate', '--auto']); assert.equal(g.status, 0, g.stdout + g.stderr); assert.match(g.stdout, /^gate --auto: task T-001\n/); assert.match(g.stdout, /GATE: GO/);
+  rmSync(join(dir, '.kit/logs'), { recursive: true });
+  const n = tracker(dir, ['gate', '--auto', '--no-evidence']); assert.equal(n.status, 0, n.stdout + n.stderr); assert.match(n.stdout, /GATE: GO/);
+  commitFiles(dir, 'developer', { 'docs/tasks/T-002/task.md': 'Security: skip\n' });
+  const two = tracker(dir, ['gate', '--auto', '--no-evidence']); assert.equal(two.status, 1); assert.match(two.stderr, /found T-001, T-002/);
+  const none = repo(); commit(none, 'tester'); commit(none, 'developer');
+  const z = tracker(none, ['gate', '--auto', '--no-evidence']); assert.equal(z.status, 1); assert.match(z.stderr, /found none/);
+});
+
+test('open, record and lock write diff-stat.txt and manifest.txt for the readonly checkers', () => {
+  const dir = repo(); SECURE = false; const text = (n) => readFileSync(ctx(dir, n), 'utf8');
+  assert.equal(tracker(dir, ['open', T, '--security', 'skip']).status, 0);
+  assert.match(text('diff-stat.txt'), /^## task \([0-9a-f]{40}\.\.HEAD\)\n\(no changes\)\n$/);
+  let man = text('manifest.txt'); for (const f of ['events.jsonl', 'log.md', 'git-log.txt', 'diff-full.patch', 'diff-stat.txt']) assert.match(man, new RegExp('^\\d+\\t\\.kit/logs/T-001/' + f.replace('.', '\\.') + '$', 'm'), f);
+  assert.doesNotMatch(man, /manifest\.txt/);
+  commit(dir, 'architect'); assert.equal(record(dir, 'architect').status, 0);
+  assert.match(text('diff-stat.txt'), /^A\tdocs\/tasks\/T-001\/task\.md$/m); assert.match(text('manifest.txt'), /\t\.kit\/logs\/T-001\/reports\/architect\.md$/m);
+  const tester = commit(dir, 'tester'); ci(dir, 'red', { test: 1 }); assert.equal(record(dir, 'ci-red').status, 0);
+  man = text('manifest.txt'); assert.match(man, /\t\.kit\/logs\/T-001\/red\/exit-codes\.txt$/m);
+  const size = Number(/^(\d+)\t\.kit\/logs\/T-001\/red\/exit-codes\.txt$/m.exec(man)[1]); assert.equal(size, 'test=1\n'.length);
+  assert.doesNotMatch(text('diff-stat.txt'), /since LOCK_SHA/);
+  assert.equal(tracker(dir, ['lock', T, tester]).status, 0);
+  assert.match(text('diff-stat.txt'), /## since LOCK_SHA \([0-9a-f]{40}\.\.HEAD\)\n\(no changes\)\n$/); assert.match(text('manifest.txt'), /diff-since-lock\.patch$/m);
+  commit(dir, 'developer'); assert.equal(record(dir, 'developer').status, 0);
+  assert.match(text('diff-stat.txt').split('## since LOCK_SHA')[1], /^A\tsrc\/impl\.js$/m);
+});
+
+test('record --file reads the reply from a file; stdin still works; a missing file or path fails and writes nothing', () => {
+  const dir = repo(); assert.equal(tracker(dir, ['open', T, '--security', 'skip']).status, 0);
+  const reply = 'Spec refined.\n\n' + 'Line with a $dollar, \'quotes\' and EOF\n'.repeat(200) + '\nSTATUS: DONE\n';
+  write(dir, '.kit/logs/' + T + '/last-reply.md', reply);
+  const r = tracker(dir, ['record', T, 'architect', '--file', '.kit/logs/' + T + '/last-reply.md']); assert.equal(r.status, 0, r.stderr);
+  assert.equal(events(dir).at(-1).status, 'DONE'); assert.equal(readFileSync(ctx(dir, 'reports/architect.md'), 'utf8'), reply);
+  assert.equal(record(dir, 'tester', '', 'BLOCK').status, 0); assert.equal(events(dir).at(-1).status, 'BLOCK');
+  const n = events(dir).length;
+  for (const args of [['--file', 'missing.md'], ['--file'], ['--bogus'], ['--file', '.kit/logs/' + T + '/last-reply.md', 'extra']]) {
+    const f = tracker(dir, ['record', T, 'developer', ...args]); assert.equal(f.status, 1, args.join(' ')); assert.match(f.stderr, /^tracker: record: /, args.join(' '));
+  }
+  assert.equal(events(dir).length, n); assert.ok(!existsSync(ctx(dir, 'reports/developer.md')));
+});
+
+test('record keeps an immutable numbered copy of every reply and prints the BLOCK count of the stage', () => {
+  const dir = repo(); assert.equal(tracker(dir, ['open', T, '--security', 'skip']).status, 0);
+  let r = tracker(dir, ['record', T, 'auditor'], 'Finding A1: missing trailer.\n\nSTATUS: BLOCK\n'); assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /record: auditor BLOCK blocks=1\/3 \(reports\/01-auditor-BLOCK\.md\)/);
+  r = tracker(dir, ['record', T, 'auditor'], 'All fixed.\n\nSTATUS: DONE\n'); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /blocks=1\/3/);
+  assert.equal(readFileSync(ctx(dir, 'reports/01-auditor-BLOCK.md'), 'utf8'), 'Finding A1: missing trailer.\n\nSTATUS: BLOCK\n');
+  assert.equal(readFileSync(ctx(dir, 'reports/02-auditor-DONE.md'), 'utf8'), 'All fixed.\n\nSTATUS: DONE\n');
+  assert.equal(readFileSync(ctx(dir, 'reports/auditor.md'), 'utf8'), 'All fixed.\n\nSTATUS: DONE\n');
+  assert.deepEqual(events(dir).filter((e) => e.type === 'stage').map((e) => e.report), ['reports/01-auditor-BLOCK.md', 'reports/02-auditor-DONE.md']);
+  assert.match(tracker(dir, ['record', T, 'tester'], 'STATUS: BLOCK\n').stdout, /record: tester BLOCK blocks=1\/3 \(reports\/03-tester-BLOCK\.md\)/);
+  assert.match(tracker(dir, ['record', T, 'auditor'], 'STATUS: BLOCK\n').stdout, /blocks=2\/3/);
+  assert.match(readFileSync(ctx(dir, 'log.md'), 'utf8'), /auditor BLOCK .*blocks=2\/3 reports\/04-auditor-BLOCK\.md/);
+});
+
+test('a task may edit .github/workflows/, but not a managed file from .kit/lock.json such as .github/pull_request_template.md', () => {
+  const ok = pipeline(); commitFiles(ok, 'developer', { '.github/workflows/ci.yml': 'name: ci\n' }, T + ' developer ci');
+  for (const g of [gate(ok), noEvidence(ok)]) { assert.equal(g.status, 0, g.stdout); assert.match(g.stdout, /PASS no protected process file changed in the task/); }
+  const bad = pipeline(); commitFiles(bad, 'developer', { '.github/pull_request_template.md': '## Hacked\n' }, T + ' developer template');
+  for (const g of [gate(bad), noEvidence(bad)]) { assert.equal(g.status, 1); assert.match(g.stdout, /FAIL no protected process file changed in the task \(changed: \.github\/pull_request_template\.md\)/); }
+});
+
+test('record field names are case-sensitive, test-reviewer DONE needs LOCK_SHA and code-reviewer DONE needs RISK', () => {
+  const dir = repo(); assert.equal(tracker(dir, ['open', T, '--security', 'skip']).status, 0); const sha = sh(dir, 'git', 'rev-parse', 'HEAD');
+  for (const text of ['Ran git status: done\n', 'status: DONE\n', 'Status: DONE\n', 'STATUS: done\n']) {
+    const r = tracker(dir, ['record', T, 'architect'], text); assert.equal(r.status, 1, JSON.stringify(text)); assert.match(r.stderr, /no "STATUS/);
+  }
+  let r = tracker(dir, ['record', T, 'test-reviewer'], 'Fine.\nlock_sha: ' + sha + '\n\nSTATUS: DONE\n'); assert.equal(r.status, 1); assert.match(r.stderr, /test-reviewer DONE needs "LOCK_SHA/);
+  r = tracker(dir, ['record', T, 'code-reviewer'], 'Fine.\n\nSTATUS: DONE\n'); assert.equal(r.status, 1); assert.match(r.stderr, /code-reviewer DONE needs "RISK/);
+  assert.equal(events(dir).length, 1); assert.ok(!existsSync(ctx(dir, 'reports/test-reviewer.md')) && !existsSync(ctx(dir, 'reports/code-reviewer.md')));
+  assert.equal(tracker(dir, ['record', T, 'test-reviewer'], 'Tests miss AC 2.\n\nSTATUS: BLOCK\n').status, 0);
+  assert.equal(tracker(dir, ['record', T, 'code-reviewer'], 'Bug at a.js:3.\n\nSTATUS: BLOCK\n').status, 0);
+  r = tracker(dir, ['record', T, 'code-reviewer'], 'Fine.\nRISK: MEDIUM\n\nSTATUS: DONE\n'); assert.equal(r.status, 0, r.stderr); assert.equal(events(dir).at(-1).risk, 'medium');
+  r = tracker(dir, ['record', T, 'test-reviewer'], 'Fine.\nLOCK_SHA: ' + sha + '\n\nSTATUS: DONE\n'); assert.equal(r.status, 0, r.stderr); assert.equal(events(dir).at(-1).lockSha, sha);
+});
+
+test('open refuses while AGENTS.md ## Commands still holds a <command placeholder', () => {
+  const dir = repo();
+  write(dir, 'AGENTS.md', '# App\n\n## Project overview\n\nUse <command> wisely.\n\n## Commands\n\n- test: npm test\n- lint: <command, e.g. npm run lint>\n\n## Notes\n\nok\n');
+  const r = tracker(dir, ['open', T, '--security', 'skip']); assert.equal(r.status, 1); assert.match(r.stderr, /AGENTS\.md ## Commands still holds a <command/); assert.ok(!existsSync(join(dir, '.kit/logs')));
+  write(dir, 'AGENTS.md', '# App\n\nUse <command> wisely.\n\n## Commands\n\n- test: npm test\n- lint: none\n');
+  assert.equal(tracker(dir, ['open', T, '--security', 'skip']).status, 0);
+  const starter = mkdtempSync(join(tmpdir(), 'kit-starter-')); assert.equal(spawnSync(process.execPath, [join(KIT, 'bin/kit.mjs'), 'sync', starter]).status, 0);
+  sh(starter, 'git', 'init', '-q'); sh(starter, 'git', 'config', 'user.email', 't@example.com'); sh(starter, 'git', 'config', 'user.name', 'T'); sh(starter, 'git', 'add', '-A'); sh(starter, 'git', 'commit', '-q', '-m', 'init');
+  assert.match(tracker(starter, ['open', T, '--security', 'skip']).stderr, /still holds a <command/);
+});
+
+test('record stores LOCK_SHA only for test-reviewer and RISK only for code-reviewer, never from other stages\' prose', () => {
+  const dir = repo(); assert.equal(tracker(dir, ['open', T, '--security', 'skip']).status, 0); const sha = sh(dir, 'git', 'rev-parse', 'HEAD');
+  const r = tracker(dir, ['record', T, 'auditor'], 'Compared with LOCK_SHA: ' + sha + ' and reports/07-code-reviewer-DONE.md (RISK: low).\n\nSTATUS: DONE\n'); assert.equal(r.status, 0, r.stderr);
+  const ev = events(dir).at(-1); assert.equal(ev.stage, 'auditor'); assert.ok(!('risk' in ev) && !('lockSha' in ev), JSON.stringify(ev));
+  const line = readFileSync(ctx(dir, 'log.md'), 'utf8').split('\n').find((l) => l.includes(' auditor ')); assert.doesNotMatch(line, /risk=|lock=/); assert.doesNotMatch(r.stdout, /risk=|lock=/);
+  for (const stage of ['developer', 'security', 'ci-final']) { assert.equal(tracker(dir, ['record', T, stage], 'RISK: high, LOCK_SHA: ' + sha + '\n\nSTATUS: DONE\n').status, 0); const e = events(dir).at(-1); assert.ok(!('risk' in e) && !('lockSha' in e), stage); }
+  assert.equal(tracker(dir, ['record', T, 'test-reviewer'], 'LOCK_SHA: ' + sha + '\nRISK: low\n\nSTATUS: DONE\n').status, 0);
+  assert.equal(events(dir).at(-1).lockSha, sha); assert.ok(!('risk' in events(dir).at(-1)));
+  assert.equal(tracker(dir, ['record', T, 'code-reviewer'], 'RISK: medium\nLOCK_SHA: ' + sha + '\n\nSTATUS: DONE\n').status, 0);
+  assert.equal(events(dir).at(-1).risk, 'medium'); assert.ok(!('lockSha' in events(dir).at(-1)));
+  assert.match(readFileSync(ctx(dir, 'log.md'), 'utf8'), /test-reviewer DONE .*lock=|code-reviewer DONE .*risk=medium/);
 });

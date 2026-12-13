@@ -38,6 +38,12 @@ const fail = (msg) => { throw new KitError(msg); };
 const sha = (text) => createHash('sha256').update(text).digest('hex');
 const frontmatter = (text) => /^---\n([\s\S]*?)\n---\n/.exec(text);
 const sorted = (obj) => Object.fromEntries(Object.entries(obj).sort(([a], [b]) => (a < b ? -1 : 1)));
+// The existing entry for rel in its folder: the exact name, else one that differs only in letter case (APFS/NTFS keep the old casing), else null.
+function actualName(dir, rel) {
+  const full = join(dir, rel); if (!existsSync(dirname(full))) return null;
+  const entries = readdirSync(dirname(full)); const want = basename(full);
+  return entries.includes(want) ? want : entries.find((n) => n.toLowerCase() === want.toLowerCase()) ?? null;
+}
 const walk = (dir) => !existsSync(dir) ? [] : readdirSync(dir, { withFileTypes: true, recursive: true }).filter((e) => e.isFile())
   .map((e) => relative(dir, join(e.parentPath, e.name)).split(sep).join('/')).sort();
 
@@ -90,7 +96,8 @@ function sync(dir, force) {
   if (lock?.invalid && !force) fail(LOCK + ' is not valid JSON; fix or delete it, or rerun with --force');
   const old = lock?.files ?? {}; const problems = [];
   for (const [rel, text] of Object.entries(files)) {
-    const file = join(dir, rel);
+    const file = join(dir, rel); const curName = actualName(dir, rel);
+    if (curName && curName !== basename(file)) { problems.push(rel + ': exists as ' + join(dirname(rel), curName).split(sep).join('/') + ' (differs only in letter case)'); continue; }
     if (!existsSync(file)) continue;
     const cur = sha(readFileSync(file));
     if (cur !== sha(text) && cur !== old[rel]) problems.push(rel + (old[rel] ? ': edited by hand since the last sync' : ': exists and is not managed by ' + NAME));
@@ -100,7 +107,8 @@ function sync(dir, force) {
   if (problems.length && !force) fail('sync refused; nothing was written. It would overwrite or remove:\n  ' + problems.join('\n  ') + '\nRevert the edits, move customizations into native project skills or rules, or rerun with --force.');
 
   for (const [rel, text] of Object.entries(files)) {
-    const file = join(dir, rel);
+    const file = join(dir, rel); const curName = actualName(dir, rel);
+    if (curName && curName !== basename(file)) rmSync(join(dirname(file), curName), { force: true });
     mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); chmodSync(file, exec[rel] ? 0o755 : 0o644);
   }
   for (const rel of obsolete) rmSync(join(dir, rel), { force: true });
@@ -119,6 +127,9 @@ function sync(dir, force) {
   console.log('  AGENTS.md: ' + (created ? 'starter created (fill in the project overview and ## Commands)' : 'exists, kept untouched'));
   if (wholesale) console.warn('warning: .gitignore ignores the whole .kit/ folder. .kit/lock.json should be tracked in git; only .kit/logs/ should be ignored. Replace the .kit entry with .kit/logs/.');
   for (const f of [LOCK]) if (gitignoreLines(next ?? before ?? '').some((l) => l.replace(/^\//, '') === f)) console.warn('warning: .gitignore ignores ' + f + ', which should be tracked in git');
+  const ci = join(dir, '.cursorignore');
+  const hidden = existsSync(ci) ? gitignoreLines(readFileSync(ci, 'utf8')).filter((l) => /^\/?\.kit(\/logs)?(\/|\/\*\*)?$/.test(l)) : [];
+  if (hidden.length) console.warn('warning: .cursorignore hides ' + LOGS + ' from agents (' + hidden.join(', ') + '); the checkers read their evidence there. Remove those lines.');
   if (!n) console.warn('warning: files/ is empty, so no process files were installed');
   for (const s of shadows(dir, files)) console.warn('warning: ' + s.trim());
 }

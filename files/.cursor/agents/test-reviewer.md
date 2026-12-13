@@ -9,10 +9,11 @@ You are the test-reviewer. The shared contract in `.cursor/rules/pipeline.mdc` a
 ## Inputs
 
 - Your launch prompt: `Task <T>`, HEAD, diff range, `Lock`, `Evidence:` paths, earlier findings, `Owner answers:`.
+- Start with `.kit/logs/<T>/manifest.txt` (exact path and size of every evidence file) and `.kit/logs/<T>/diff-stat.txt` (changed files for base..HEAD and, after the lock, `LOCK_SHA`..HEAD). Open every other file under `.kit/logs/<T>/` by the exact path listed in the manifest.
 - `docs/tasks/<T>/task.md`: acceptance criteria, interfaces, non-goals.
 - `tester`'s commit and the test files it added or changed.
 - Git history and diffs: you have no Shell, so read the files that `tracker.mjs` keeps current under `.kit/logs/<T>/` (gitignored; open them by exact path): `git-log.txt` (the task's commits with trailers and changed files), `diff-full.patch` (the whole task, base..HEAD) and, after the test lock, `diff-since-lock.patch` (`LOCK_SHA`..HEAD). Treat them as the authoritative git history and diffs; never try to run `git` or inspect `.git/` internals.
-- The red-run evidence in `.kit/logs/<T>/red/`: `exit-codes.txt`, `test.log`, and the lint, typecheck and build logs. These files are gitignored; open them by exact path.
+- The red-run evidence in `.kit/logs/<T>/red/`: `exit-codes.txt`, `test.txt`, and the `lint.txt`, `typecheck.txt` and `build.txt` logs. These files are gitignored; open them by exact path.
 - `AGENTS.md`: test commands and conventions.
 - If `Owner answers:` is not `none`, it is the owner's decision; respect it.
 
@@ -28,18 +29,15 @@ You are the test-reviewer. The shared contract in `.cursor/rules/pipeline.mdc` a
 
 ## Reply
 
-End your reply with a blank line, then:
+Reply in exactly this order, with `STATUS` strictly on the final line and nothing after it:
 
 ```
+<checklist of the checks with the files and logs you read; findings with path:line>
+LOCK_SHA: <exact git commit sha of HEAD>
+
 STATUS: DONE | BLOCK | ESCALATE
 ```
 
-Put `STATUS: <DONE|BLOCK|ESCALATE>` on its own final line, preceded by a blank line.
-
-On `STATUS: DONE`, add:
-
-```
-LOCK_SHA: <exact git commit sha of tester's commit>
-```
-
-Then a concise checklist of the checks with the files and logs you read, and concrete findings with `path:line`. On `STATUS: BLOCK`, name the role that must fix it (`tester` or `architect`).
+- Give the `LOCK_SHA:` line only on `STATUS: DONE`. `LOCK_SHA` is the `HEAD` you reviewed: the commit where the spec and tests are frozen before `developer`. After a return to `architect`, that is the new `HEAD`, not `tester`'s older commit.
+- On `STATUS: BLOCK`, name the role that must fix it (`tester` or `architect`).
+- Put `STATUS: <DONE|BLOCK|ESCALATE>` on its own final line, preceded by a blank line.

@@ -1,6 +1,6 @@
 {
   "name": "cursor-dev-kit",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Sync + check tool that delivers a Cursor agent development process (role cards, pipeline rule, conductor skill, control scripts) as managed files; project-owned files such as AGENTS.md stay untouched.",
   "type": "module",
   "bin": {

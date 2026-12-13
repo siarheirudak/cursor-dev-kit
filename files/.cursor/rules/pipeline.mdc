@@ -4,6 +4,8 @@ alwaysApply: true
 
 # Pipeline contract
 
+**Activation scope:** this contract governs only pipeline runs driven by the `conductor` skill and the 8 subagent roles it launches. In a normal ad-hoc chat that is not such a run, ignore it.
+
 Shared contract for the conductor and the 8 roles it launches: architect, tester, developer, ci-runner, test-reviewer, code-reviewer, auditor, security. Your role card adds detail for your role; it never loosens this contract.
 
 ## Task layout
@@ -11,7 +13,8 @@ Shared contract for the conductor and the 8 roles it launches: architect, tester
 - `docs/tasks/<T>/task.md` is the only tracked task document. It holds the goal, acceptance criteria, `Security: required | skip`, and non-goals or constraints.
 - Runtime logs, the event journal and role reports live in `.kit/logs/<T>/`, which is gitignored. Never commit them and never move them into `docs/tasks/`.
 - `.kit/lock.json` belongs to the kit. No role edits it.
-- `tracker.mjs` keeps `git-log.txt`, `diff-full.patch` and (after the lock) `diff-since-lock.patch` current in `.kit/logs/<T>/` on every `open`, `record` and `lock`. The readonly checkers read these files for git history and diffs instead of running `git` or inspecting `.git/`.
+- Step logs are plain `.txt` files (`<mode>/<step>.txt`, `security/scan.txt`), so common `*.log` ignore patterns never hide them.
+- `tracker.mjs` keeps `git-log.txt`, `diff-full.patch`, (after the lock) `diff-since-lock.patch`, `diff-stat.txt` (changed files) and `manifest.txt` (every file in `.kit/logs/<T>/` with its size) current in `.kit/logs/<T>/` on every `open`, `record` and `lock`. The readonly checkers read these files for git history and diffs instead of running `git` or inspecting `.git/`.
 
 ## Role responsibilities
 
@@ -19,9 +22,9 @@ These are process rules. Cursor natively enforces only `readonly: true`, which i
 
 | Role | Writes / does |
 | --- | --- |
-| `architect` | Refines `docs/tasks/<T>/task.md` and may add minimal interfaces or stubs. No full implementation, no tests. |
+| `architect` | Refines `docs/tasks/<T>/task.md` and adds minimal compilable interfaces or stubs for every new symbol the tests will import. No full implementation, no tests. |
 | `tester` | Writes failing tests from the acceptance criteria in `task.md`, in test files only. No production logic, no edits to `task.md` or process files. |
-| `developer` | Writes the production code that makes the reviewed tests pass. Does not modify test files from `tester`'s commit, `docs/tasks/`, or protected process files (`.cursor/`, `.github/`, `.kit/`, `scripts/kit/`, `AGENTS.md`). |
+| `developer` | Writes the production code that makes the reviewed tests pass. Does not modify test files from `tester`'s commit, `docs/tasks/`, or protected process files (`AGENTS.md`, `.cursor/`, `.kit/`, `scripts/kit/`, every file listed in `.kit/lock.json` such as `.github/pull_request_template.md`). |
 | `ci-runner` | Runs the commands from `AGENTS.md` and writes only to `.kit/logs/<T>/<mode>/`. Never edits code, never commits. |
 | `test-reviewer`, `code-reviewer`, `auditor`, `security` | Nothing: `readonly: true`, enforced by Cursor. |
 
@@ -30,12 +33,12 @@ These are process rules. Cursor natively enforces only `readonly: true`, which i
 ## Commits
 
 - The writing roles (`architect`, `tester`, `developer`) only edit their files and never run `git add`, `git commit` or any other git write. They leave their changes uncommitted and reply `STATUS: DONE`.
-- After a writing role replies `STATUS: DONE`, the conductor alone runs `git add` and `git commit`: exactly 1 clean commit per stage, with the message trailer `Role: <role>` of the role that did the work. No commit carries any other trailer, and none carries no trailer.
+- After a writing role replies `STATUS: DONE`, the conductor alone runs `git add` and `git commit`: exactly 1 clean commit per stage (none when a retry changed nothing), with the message trailer `Role: <role>` of the role that did the work. Every commit carries exactly one `Role:` trailer, and it never names the conductor. The standard `Co-authored-by:` attribution trailer that Cursor adds to commits automatically is allowed alongside it.
 - `ci-runner` and the checkers never commit. Stage results are recorded by `tracker.mjs` under `.kit/logs/<T>/`.
 
 ## Test lock
 
-When `test-reviewer` approves the tests, it records `LOCK_SHA: <sha>`: the commit SHA of `tester`'s reviewed commit. After the lock, files from `tester`'s commit must not change unless the tests are reviewed again. `tracker.mjs gate` checks this deterministically, and `code-reviewer` and `auditor` verify it from the git context files. A wrong or missing locked test goes back to the owner through `STATUS: ESCALATE`, never through a silent edit.
+When `test-reviewer` approves the tests, it records `LOCK_SHA: <sha>`: the exact `HEAD` it approved, where the spec and tests are frozen before `developer`. A return to `architect` (for example to record `Owner clarifications`) ends with a new approval that locks the new `HEAD`. After the lock, files from `tester`'s commit and `docs/tasks/` must not change unless the tests are reviewed again. `tracker.mjs gate` checks this deterministically, and `code-reviewer` and `auditor` verify it from the git context files. A wrong or missing locked test goes back to the owner through `STATUS: ESCALATE`, never through a silent edit.
 
 ## Reply contract
 
@@ -45,11 +48,18 @@ Every subagent ends its reply with a blank line, then:
 STATUS: DONE | BLOCK | ESCALATE
 ```
 
-Put `STATUS: <DONE|BLOCK|ESCALATE>` on its own final line, preceded by a blank line. Before it comes concise evidence or findings (`path:line` where relevant).
+Put `STATUS: <DONE|BLOCK|ESCALATE>` on its own final line, preceded by a blank line. Write the field names in uppercase exactly as shown (`STATUS:`, `LOCK_SHA:`, `RISK:`). Before it comes concise evidence or findings (`path:line` where relevant).
 
-- `test-reviewer` on DONE also gives `LOCK_SHA: <sha>`.
-- `code-reviewer` on DONE also gives `RISK: low | medium | high`.
+- `test-reviewer` on DONE also gives `LOCK_SHA: <sha>`, and `code-reviewer` on DONE also gives `RISK: low | medium | high`, each on its own line just before the blank line and the final `STATUS` line.
 - DONE: work complete, or checker approval. BLOCK: a defect goes back to the role that owns it; name it. ESCALATE: input is missing or ambiguous, or only the human owner can decide; list all blocking questions for this stage in one concise numbered list with options.
+
+### Decision and escalation levels (D0 / D1 / D2)
+
+| Level | What it covers | Who decides |
+| --- | --- | --- |
+| D0 (routine choices) | Ordinary implementation details that change neither behaviour nor the spec. | The role decides itself, notes the choice briefly, and never escalates it. |
+| D1 (assumptions and confidence) | A factual assumption needed to proceed, stated in the reply with its confidence (`high`, `medium`, `low`). | The role decides itself if confidence is `high` or `medium`. A `low` confidence assumption becomes D2. |
+| D2 (owner decisions) | User-visible wording or layout, data or migration, money, security or access, a public API change, a departure from product docs or the spec, or an irreversible change. | Mandatory `STATUS: ESCALATE` to the human owner, with concrete options and a recommended option for each question. |
 
 ## Zero trust
 
