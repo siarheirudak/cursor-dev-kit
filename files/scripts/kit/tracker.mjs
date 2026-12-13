@@ -93,8 +93,9 @@ function record(t, stage, args) {
   const statuses = [...text.matchAll(field('STATUS', 'DONE|BLOCK|ESCALATE'))];
   if (!statuses.length) fail('record: reply has no "STATUS: DONE|BLOCK|ESCALATE"');
   const status = statuses.at(-1)[1];
-  const lockSha = [...text.matchAll(field('LOCK_SHA', '[0-9a-f]{7,40}'))].at(-1)?.[1];
-  const risk = [...text.matchAll(field('RISK', 'low|medium|high|LOW|MEDIUM|HIGH'))].at(-1)?.[1].toLowerCase();
+  // LOCK_SHA and RISK belong to test-reviewer and code-reviewer only; prose in other stages' replies never becomes stage metadata.
+  const lockSha = stage === 'test-reviewer' ? [...text.matchAll(field('LOCK_SHA', '[0-9a-f]{7,40}'))].at(-1)?.[1] : undefined;
+  const risk = stage === 'code-reviewer' ? [...text.matchAll(field('RISK', 'low|medium|high|LOW|MEDIUM|HIGH'))].at(-1)?.[1].toLowerCase() : undefined;
   if (stage === 'test-reviewer' && status === 'DONE' && !lockSha) fail('record: test-reviewer DONE needs "LOCK_SHA: <sha>"');
   if (stage === 'code-reviewer' && status === 'DONE' && !risk) fail('record: code-reviewer DONE needs "RISK: low|medium|high"');
   const headSha = tryGit('rev-parse', 'HEAD');

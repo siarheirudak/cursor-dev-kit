@@ -433,3 +433,16 @@ test('open refuses while AGENTS.md ## Commands still holds a <command placeholde
   sh(starter, 'git', 'init', '-q'); sh(starter, 'git', 'config', 'user.email', 't@example.com'); sh(starter, 'git', 'config', 'user.name', 'T'); sh(starter, 'git', 'add', '-A'); sh(starter, 'git', 'commit', '-q', '-m', 'init');
   assert.match(tracker(starter, ['open', T, '--security', 'skip']).stderr, /still holds a <command/);
 });
+
+test('record stores LOCK_SHA only for test-reviewer and RISK only for code-reviewer, never from other stages\' prose', () => {
+  const dir = repo(); assert.equal(tracker(dir, ['open', T, '--security', 'skip']).status, 0); const sha = sh(dir, 'git', 'rev-parse', 'HEAD');
+  const r = tracker(dir, ['record', T, 'auditor'], 'Compared with LOCK_SHA: ' + sha + ' and reports/07-code-reviewer-DONE.md (RISK: low).\n\nSTATUS: DONE\n'); assert.equal(r.status, 0, r.stderr);
+  const ev = events(dir).at(-1); assert.equal(ev.stage, 'auditor'); assert.ok(!('risk' in ev) && !('lockSha' in ev), JSON.stringify(ev));
+  const line = readFileSync(ctx(dir, 'log.md'), 'utf8').split('\n').find((l) => l.includes(' auditor ')); assert.doesNotMatch(line, /risk=|lock=/); assert.doesNotMatch(r.stdout, /risk=|lock=/);
+  for (const stage of ['developer', 'security', 'ci-final']) { assert.equal(tracker(dir, ['record', T, stage], 'RISK: high, LOCK_SHA: ' + sha + '\n\nSTATUS: DONE\n').status, 0); const e = events(dir).at(-1); assert.ok(!('risk' in e) && !('lockSha' in e), stage); }
+  assert.equal(tracker(dir, ['record', T, 'test-reviewer'], 'LOCK_SHA: ' + sha + '\nRISK: low\n\nSTATUS: DONE\n').status, 0);
+  assert.equal(events(dir).at(-1).lockSha, sha); assert.ok(!('risk' in events(dir).at(-1)));
+  assert.equal(tracker(dir, ['record', T, 'code-reviewer'], 'RISK: medium\nLOCK_SHA: ' + sha + '\n\nSTATUS: DONE\n').status, 0);
+  assert.equal(events(dir).at(-1).risk, 'medium'); assert.ok(!('lockSha' in events(dir).at(-1)));
+  assert.match(readFileSync(ctx(dir, 'log.md'), 'utf8'), /test-reviewer DONE .*lock=|code-reviewer DONE .*risk=medium/);
+});
