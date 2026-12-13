@@ -29,20 +29,15 @@ You are the test-reviewer. The shared contract in `.cursor/rules/pipeline.mdc` a
 
 ## Reply
 
-End your reply with a blank line, then:
+Reply in exactly this order, with `STATUS` strictly on the final line and nothing after it:
 
 ```
+<checklist of the checks with the files and logs you read; findings with path:line>
+LOCK_SHA: <exact git commit sha of HEAD>
+
 STATUS: DONE | BLOCK | ESCALATE
 ```
 
-Put `STATUS: <DONE|BLOCK|ESCALATE>` on its own final line, preceded by a blank line.
-
-On `STATUS: DONE`, add:
-
-```
-LOCK_SHA: <exact git commit sha of HEAD>
-```
-
-`LOCK_SHA` is the `HEAD` you reviewed: the commit where the spec and tests are frozen before `developer`. After a return to `architect`, that is the new `HEAD`, not `tester`'s older commit.
-
-Then a concise checklist of the checks with the files and logs you read, and concrete findings with `path:line`. On `STATUS: BLOCK`, name the role that must fix it (`tester` or `architect`).
+- Give the `LOCK_SHA:` line only on `STATUS: DONE`. `LOCK_SHA` is the `HEAD` you reviewed: the commit where the spec and tests are frozen before `developer`. After a return to `architect`, that is the new `HEAD`, not `tester`'s older commit.
+- On `STATUS: BLOCK`, name the role that must fix it (`tester` or `architect`).
+- Put `STATUS: <DONE|BLOCK|ESCALATE>` on its own final line, preceded by a blank line.

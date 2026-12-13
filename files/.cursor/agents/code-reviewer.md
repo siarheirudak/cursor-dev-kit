@@ -29,11 +29,15 @@ You are the code-reviewer. The shared contract in `.cursor/rules/pipeline.mdc` a
 
 ## Reply
 
-End your reply with a blank line, then:
+Reply in exactly this order, with `STATUS` strictly on the final line and nothing after it:
 
 ```
-STATUS: DONE | BLOCK | ESCALATE
+<findings with path:line, the problem and the proof>
 RISK: low | medium | high
+
+STATUS: DONE | BLOCK | ESCALATE
 ```
 
-Put `STATUS: <DONE|BLOCK|ESCALATE>` on its own final line, preceded by a blank line. Before it, give concrete findings with `path:line`, the problem and the proof. On `STATUS: BLOCK`, name the role that must fix it. Use `STATUS: ESCALATE` only for missing evidence or a decision only the owner can make.
+- Give the `RISK:` line only on `STATUS: DONE`, with exactly one of `low`, `medium` or `high`.
+- On `STATUS: BLOCK`, name the role that must fix it. Use `STATUS: ESCALATE` only for missing evidence or a decision only the owner can make.
+- Put `STATUS: <DONE|BLOCK|ESCALATE>` on its own final line, preceded by a blank line.

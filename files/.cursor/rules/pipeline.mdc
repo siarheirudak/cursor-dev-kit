@@ -50,8 +50,7 @@ STATUS: DONE | BLOCK | ESCALATE
 
 Put `STATUS: <DONE|BLOCK|ESCALATE>` on its own final line, preceded by a blank line. Before it comes concise evidence or findings (`path:line` where relevant).
 
-- `test-reviewer` on DONE also gives `LOCK_SHA: <sha>`.
-- `code-reviewer` on DONE also gives `RISK: low | medium | high`.
+- `test-reviewer` on DONE also gives `LOCK_SHA: <sha>`, and `code-reviewer` on DONE also gives `RISK: low | medium | high`, each on its own line just before the blank line and the final `STATUS` line.
 - DONE: work complete, or checker approval. BLOCK: a defect goes back to the role that owns it; name it. ESCALATE: input is missing or ambiguous, or only the human owner can decide; list all blocking questions for this stage in one concise numbered list with options.
 
 ## Zero trust

@@ -346,3 +346,12 @@ test('pipeline.mdc limits its activation to conductor-driven pipeline runs', () 
   assert.match(body, /^\n\*\*Activation scope:\*\* this contract governs only pipeline runs driven by the `conductor` skill and the 8 subagent roles/);
   assert.match(body, /ad-hoc chat that is not such a run, ignore it/);
 });
+
+test('test-reviewer and code-reviewer put LOCK_SHA or RISK before STATUS, and STATUS strictly on the final line', () => {
+  for (const [role, fieldLine] of [['test-reviewer', 'LOCK_SHA: <exact git commit sha of HEAD>'], ['code-reviewer', 'RISK: low | medium | high']]) {
+    const reply = read(KIT, 'files/.cursor/agents/' + role + '.md').split('## Reply')[1];
+    const block = /```\n([\s\S]*?)\n```/.exec(reply)[1].split('\n');
+    assert.deepEqual(block.slice(-3), [fieldLine, '', 'STATUS: DONE | BLOCK | ESCALATE'], role);
+    assert.equal((reply.match(/STATUS: DONE \| BLOCK \| ESCALATE/g) || []).length, 1, role + ' shows one STATUS template');
+  }
+});
