@@ -37,7 +37,7 @@ node <kit>/bin/kit.mjs sync <project-dir>
 - `.gitignore`: adds the line `.kit/logs/` if missing (creates the file if needed);
 - `AGENTS.md`: a starter with `## Project overview` and `## Commands`, only if `AGENTS.md` does not exist. An existing `AGENTS.md` is never touched.
 
-`sync` is idempotent. It refuses to overwrite a managed file that was edited by hand, unless you pass `--force`. Fill in `## Commands` in `AGENTS.md` (`test`, `lint`, `typecheck`, `build`) so `ci-runner` knows what to run.
+`sync` is idempotent. It refuses to overwrite a managed file that was edited by hand, unless you pass `--force`. On case-insensitive file systems (macOS APFS, Windows NTFS) a managed file whose existing name differs only in letter case (for example `Auditor.md`) is a conflict; `--force` replaces it with the canonical name. `sync` warns when `.cursorignore` hides `.kit/logs/` from agents. Fill in `## Commands` in `AGENTS.md` (`test`, `lint`, `typecheck`, `build`) so `ci-runner` knows what to run.
 
 `.kit/` holds only `lock.json` (tracked) and `logs/` (ignored by git).
 

@@ -148,9 +148,28 @@ test('check is read-only and fails on drift: modified file, deleted file, missin
   write(dir, '.cursor/agents/my-dev.md', '---\nname: developer\ndescription: local copy\n---\nDo anything.\n');
   c = run(kit, dir, 'check'); assert.equal(c.status, 1); assert.match(c.stderr, /shadow {4}\.cursor\/agents\/my-dev\.md claims kit role "developer"/);
   rmSync(join(dir, '.cursor/agents/my-dev.md'));
-  write(dir, '.cursor/agents/Auditor.md', '---\nname: x\n---\n'); assert.match(run(kit, dir, 'check').stderr, /claims kit role "auditor"/);
-  rmSync(join(dir, '.cursor/agents/Auditor.md'));
+  write(dir, '.cursor/agents/auditor-custom.md', '---\nname: Auditor\n---\n'); assert.match(run(kit, dir, 'check').stderr, /auditor-custom\.md claims kit role "auditor"/);
+  rmSync(join(dir, '.cursor/agents/auditor-custom.md'));
   write(dir, '.cursor/agents/release-notes.md', '---\nname: release-notes\n---\n'); assert.equal(run(kit, dir, 'check').status, 0);
+});
+
+test('sync handles a managed file whose existing name differs only in case (APFS/NTFS): refused without --force, canonical casing with --force', () => {
+  const kit = kitCopy(); const dir = tmp(); write(dir, '.cursor/agents/Auditor.md', '---\nname: auditor\n---\nold\n');
+  const r = run(kit, dir, 'sync'); assert.equal(r.status, 1);
+  assert.match(r.stderr, /\.cursor\/agents\/auditor\.md: exists as \.cursor\/agents\/Auditor\.md \(differs only in letter case\)/);
+  assert.ok(!existsSync(join(dir, '.kit/lock.json')), 'nothing written');
+  const f = run(kit, dir, 'sync', '--force'); assert.equal(f.status, 0, f.stderr);
+  const agents = readdirSync(join(dir, '.cursor/agents')); assert.ok(agents.includes('auditor.md'), agents.join()); assert.ok(!agents.includes('Auditor.md'), agents.join());
+  assert.match(read(dir, '.cursor/agents/auditor.md'), HEADER); assert.equal(run(kit, dir, 'check').status, 0);
+});
+
+test('sync warns when .cursorignore hides .kit/logs/', () => {
+  const kit = kitCopy();
+  for (const bad of ['.kit/', '.kit/logs', '*.log']) {
+    const dir = tmp(); write(dir, '.cursorignore', bad + '\n'); const r = run(kit, dir, 'sync');
+    assert.equal(r.status, 0, r.stderr); assert.match(r.stderr, /warning: \.cursorignore hides \.kit\/logs\/ from agents/, bad);
+  }
+  for (const fine of ['dist/', '*.log\n!.kit/logs/**']) { const dir = tmp(); write(dir, '.cursorignore', fine + '\n'); assert.doesNotMatch(run(kit, dir, 'sync').stderr, /cursorignore/, fine); }
 });
 
 test('header stamping keeps the shebang first on .mjs/.sh and YAML frontmatter first on .md/.mdc', () => {
