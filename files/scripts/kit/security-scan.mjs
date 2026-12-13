@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 // Minimal static security scan of a project: hardcoded secrets and high-risk code patterns. Leads for a human or the security role, not proofs.
-// Pure Node ESM, zero dependencies. Usage: node scripts/kit/security-scan.mjs [targetDir]   (exit 0: clean, 1: findings, 2: usage error)
-// Skips .git/, node_modules/, .kit/, scripts/kit/ (the kit's own scripts contain the patterns they search for), binary files and files over 1 MB.
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+// Pure Node ESM, zero dependencies. Usage: node scripts/kit/security-scan.mjs [targetDir]
+// Exit 0 when the scan completed, whether or not it printed findings; exit 2 on a usage error or a missing directory.
+// Inside a git work tree it scans the files git lists (tracked and untracked, minus ignored), so .gitignore applies; elsewhere it walks the directory.
+// Always skips SKIP_DIRS (VCS, dependencies, build output, caches), scripts/kit/ (the kit's own scripts contain the patterns they search for), binary files and files over 1 MB.
+import { execFileSync } from 'node:child_process';
+import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 
-const SKIP_DIRS = new Set(['.git', 'node_modules', '.kit']);
+const SKIP_DIRS = new Set(['.git', 'node_modules', '.kit', 'dist', 'build', 'out', '.next', '.nuxt', 'coverage', 'target', '.venv', 'venv', 'vendor', '__pycache__']);
 const SKIP_PREFIX = ['scripts/kit/'];
 const MAX_BYTES = 1024 * 1024;
 const PLACEHOLDER = /example|placeholder|changeme|change-me|dummy|sample|your[_-]|xxx|\*\*\*|<[^>]*>|\$\{|process\.env|\.\.\./i;
@@ -29,17 +32,28 @@ const RISKS = [
   ['tls-verify-off', /rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED["']?\s*[=:]\s*["']?0/],
 ];
 
+const skipped = (rel) => rel.split('/').slice(0, -1).some((d) => SKIP_DIRS.has(d)) || SKIP_PREFIX.some((p) => rel.startsWith(p));
+
 function* walk(dir, root) {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, e.name); const rel = relative(root, full).split(sep).join('/');
-    if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name) && !SKIP_PREFIX.some((p) => (rel + '/').startsWith(p))) yield* walk(full, root); }
-    else if (e.isFile() && statSync(full).size <= MAX_BYTES) yield [full, rel];
+    const rel = relative(root, join(dir, e.name)).split(sep).join('/');
+    if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name) && !skipped(rel + '/')) yield* walk(join(dir, e.name), root); }
+    else if (e.isFile()) yield rel;
   }
+}
+
+// Paths relative to root, '/'-separated: from git inside a work tree, else from a directory walk.
+function listFiles(root) {
+  let out;
+  try { out = execFileSync('git', ['-C', root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 256 * 1024 * 1024 }); } catch { return [...walk(root, root)]; }
+  return out.split('\0').filter((rel) => rel && !skipped(rel));
 }
 
 function scan(root) {
   const findings = []; let files = 0;
-  for (const [full, rel] of walk(root, root)) {
+  for (const rel of listFiles(root)) {
+    const full = join(root, rel); const st = lstatSync(full, { throwIfNoEntry: false });
+    if (!st?.isFile() || st.size > MAX_BYTES) continue;
     const buf = readFileSync(full);
     if (buf.subarray(0, 8000).includes(0)) continue;
     files += 1;
@@ -61,4 +75,4 @@ if (!existsSync(root) || !statSync(root).isDirectory()) { console.error('securit
 const { files, findings } = scan(root);
 console.log('security-scan: ' + files + ' files scanned, ' + findings.length + ' finding(s)');
 for (const f of findings) console.log(f.rel + ':' + f.line + ' [' + f.id + '] ' + f.shown);
-process.exit(findings.length ? 1 : 0);
+process.exit(0);

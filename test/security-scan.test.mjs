@@ -26,20 +26,20 @@ test('a clean project exits 0 and reports the number of scanned files', () => {
   const r = scan(dir); assert.equal(r.status, 0, r.stdout); assert.match(r.stdout, /3 files scanned, 0 finding/);
 });
 
-test('secrets exit 1 and are reported with file:line and rule id, without printing the value', () => {
+test('secrets exit 0 and are reported with file:line and rule id, without printing the value', () => {
   const dir = project({ 'src/ok.js': 'const a = 1;\n', 'src/aws.js': 'const a = 1;\nconst k = "' + AWS + '";\n', 'deploy/key.txt': '\n\n' + PEM + '\nabc\n', 'src/gh.js': 'const t = "' + GH + '";\n',
     'src/cfg.js': 'const x = 1;\nconst dbPassword = "s3cr3t-Value-123";\n' });
-  const r = scan(dir); assert.equal(r.status, 1);
+  const r = scan(dir); assert.equal(r.status, 0); assert.match(r.stdout, /5 files scanned, 4 finding/);
   assert.match(r.stdout, /src\/aws\.js:2 \[aws-access-key\]/); assert.match(r.stdout, /deploy\/key\.txt:3 \[private-key\]/);
   assert.match(r.stdout, /src\/gh\.js:1 \[github-token\]/); assert.match(r.stdout, /src\/cfg\.js:2 \[assigned-secret\]/);
   assert.doesNotMatch(r.stdout, new RegExp(AWS + '|ghp_|s3cr3t-Value'));
 });
 
-test('high-risk patterns exit 1 with file:line and rule id', () => {
+test('high-risk patterns exit 0 with file:line and rule id', () => {
   const cases = { 'a.js': ['eval', 'const r = eval(input);'], 'b.js': ['new-function', 'const f = new Function("a", body);'], 'c.js': ['tls-verify-off', 'const o = { rejectUnauthorized: false };'],
     'd.js': ['exec-template', 'exec(' + BT + 'rm -rf ' + DOLLAR + '{dir}' + BT + ');'], 'e.jsx': ['html-sink', '<div dangerouslySetInnerHTML={{ __html: x }} />'], 'f.js': ['shell-true', 'spawn("ls", [], { shell: true });'] };
   for (const [file, [id, code]] of Object.entries(cases)) {
-    const r = scan(project({ [file]: 'ok();\n' + code + '\n' })); assert.equal(r.status, 1, id); assert.ok(r.stdout.includes(file + ':2 [' + id + ']'), id + '\n' + r.stdout);
+    const r = scan(project({ [file]: 'ok();\n' + code + '\n' })); assert.equal(r.status, 0, id); assert.ok(r.stdout.includes(file + ':2 [' + id + ']'), id + '\n' + r.stdout);
   }
 });
 
@@ -48,19 +48,36 @@ test('.git/, node_modules/, .kit/, scripts/kit/ and binary files are skipped', (
   const dir = project({ '.git/hooks/x.js': bad, 'node_modules/p/i.js': bad, '.kit/logs/T/out.log': bad, 'scripts/kit/tool.mjs': bad, 'src/ok.js': 'const ok = 1;\n' });
   writeFileSync(join(dir, 'img.bin'), Buffer.concat([Buffer.from([0, 1, 2, 3]), Buffer.from(bad)]));
   const r = scan(dir); assert.equal(r.status, 0, r.stdout); assert.match(r.stdout, /1 files scanned/);
-  const dir2 = project({ 'src/real.js': bad }); assert.equal(scan(dir2).status, 1);
+  const r2 = scan(project({ 'src/real.js': bad })); assert.equal(r2.status, 0); assert.match(r2.stdout, /src\/real\.js:1 \[eval\]/);
+});
+
+test('inside a git repo, gitignored files and build output are skipped while tracked and untracked files are scanned', () => {
+  const bad = 'const k = "' + AWS + '";\n';
+  const dir = project({ '.gitignore': 'secrets.local\n', 'dist/bundle.js': bad, 'secrets.local': bad, 'src/tracked.js': bad, 'src/new.js': bad, 'coverage/x.js': bad });
+  const git = (...a) => assert.equal(spawnSync('git', a, { cwd: dir }).status, 0, a.join(' '));
+  git('init', '-q'); git('add', '.gitignore', 'src/tracked.js');
+  const r = scan(dir); assert.equal(r.status, 0, r.stdout);
+  assert.match(r.stdout, /3 files scanned, 2 finding/);
+  assert.match(r.stdout, /src\/tracked\.js:1 \[aws-access-key\]/); assert.match(r.stdout, /src\/new\.js:1 \[aws-access-key\]/);
+  assert.doesNotMatch(r.stdout, /dist\/|secrets\.local|coverage\//);
+});
+
+test('build output and caches are skipped outside git too', () => {
+  const bad = 'eval(x);\n';
+  const r = scan(project({ 'dist/a.js': bad, 'build/b.js': bad, '.next/c.js': bad, 'vendor/d.js': bad, 'src/e.js': 'ok();\n' }));
+  assert.equal(r.status, 0); assert.match(r.stdout, /1 files scanned, 0 finding/);
 });
 
 test('targetDir defaults to the current directory; bad usage exits 2', () => {
   const dir = project({ 'x.js': 'eval(1);\n' });
-  const r = spawnSync(process.execPath, [SCAN], { cwd: dir, encoding: 'utf8' }); assert.equal(r.status, 1); assert.match(r.stdout, /x\.js:1 \[eval\]/);
+  const r = spawnSync(process.execPath, [SCAN], { cwd: dir, encoding: 'utf8' }); assert.equal(r.status, 0); assert.match(r.stdout, /x\.js:1 \[eval\]/);
   assert.equal(scan(join(dir, 'missing')).status, 2); assert.equal(scan(dir, 'extra').status, 2);
 });
 
 test('security-scan.mjs is a small pure-Node script and does not flag itself once synced (scripts/kit/ is skipped)', () => {
   const text = spawnSync('cat', [SCAN], { encoding: 'utf8' }).stdout;
   assert.ok(text.startsWith('#!/usr/bin/env node\n')); assert.ok(text.split('\n').length < 150);
-  assert.deepEqual([...text.matchAll(/from '([^']+)'/g)].map((m) => m[1]).sort(), ['node:fs', 'node:path']);
+  assert.deepEqual([...text.matchAll(/from '([^']+)'/g)].map((m) => m[1]).sort(), ['node:child_process', 'node:fs', 'node:path']);
   const dir = project({ 'scripts/kit/security-scan.mjs': text, 'src/a.js': 'const a = 1;\n' });
   assert.equal(scan(dir).status, 0);
 });

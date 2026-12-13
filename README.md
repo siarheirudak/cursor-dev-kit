@@ -116,7 +116,7 @@ Exit codes are read from `.kit/logs/<T>/<mode>/exit-codes.txt`. A step may be `s
 node scripts/kit/security-scan.mjs [targetDir]
 ```
 
-Looks for hardcoded secrets (private keys, cloud, GitHub and Slack tokens, `sk-` keys, JWTs, assigned secrets or passwords) and risky patterns. Skips `.git/`, `node_modules/`, `.kit/`, `scripts/kit/`, binary files and files over 1 MB. Exit 0 when clean, 1 on findings, 2 on a usage error. Findings are leads for the `security` role or a human, not proofs.
+Looks for hardcoded secrets (private keys, cloud, GitHub and Slack tokens, `sk-` keys, JWTs, assigned secrets or passwords) and risky patterns. Inside a git work tree it scans the files `git ls-files --cached --others --exclude-standard` lists, so `.gitignore` applies; outside git it walks the directory. It always skips `.git/`, `node_modules/`, `.kit/`, build output and caches (`dist/`, `build/`, `out/`, `.next/`, `.nuxt/`, `coverage/`, `target/`, `.venv/`, `venv/`, `vendor/`, `__pycache__/`), `scripts/kit/`, binary files and files over 1 MB. Exit 0 when the scan completed, with or without findings; exit 2 on a usage error. Findings are leads for the `security` role or a human, not proofs.
 
 ## Develop the kit
 
