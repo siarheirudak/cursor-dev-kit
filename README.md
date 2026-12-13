@@ -109,7 +109,8 @@ node scripts/kit/tracker.mjs gate <T|--auto> [--no-evidence]
 ```
 
 - `open` creates `.kit/logs/<T>/` and records the base HEAD, branch and security mode.
-- `record` saves the reply as `reports/<stage>.md` (latest) and as an immutable numbered copy `reports/<seq>-<stage>-<STATUS>.md` (for example `reports/03-ci-red-BLOCK.md`), appends to `events.jsonl` and `log.md`, and prints `blocks=<n>/3` for the stage. It reads the last `STATUS: DONE | BLOCK | ESCALATE`, `LOCK_SHA:` and `RISK:`, also when the field is glued to the previous sentence; an unfilled `DONE | BLOCK | ESCALATE` template is rejected.
+- `record` saves the reply as `reports/<stage>.md` (latest) and as an immutable numbered copy `reports/<seq>-<stage>-<STATUS>.md` (for example `reports/03-ci-red-BLOCK.md`), appends to `events.jsonl` and `log.md`, and prints `blocks=<n>/3` for the stage. It reads the last `STATUS: DONE | BLOCK | ESCALATE`, `LOCK_SHA:` and `RISK:`, also when the field is glued to the previous sentence. Field names are case-sensitive (uppercase), so prose like `git status: done` never counts; an unfilled `DONE | BLOCK | ESCALATE` template is rejected; `test-reviewer` DONE needs `LOCK_SHA:` and `code-reviewer` DONE needs `RISK:`.
+- `open` refuses to start while `## Commands` in `AGENTS.md` still holds a `<command ...>` placeholder.
 - `lock` records the `HEAD` approved by `test-reviewer`; a later approval (for example after `Owner clarifications`) re-locks at the new `HEAD`.
 - **Git context for the checkers:** `open`, `record` and `lock` refresh these files in `.kit/logs/<T>/`:
   - `git-log.txt`: `git log --stat` from the base HEAD to `HEAD`, with commit messages and trailers;
@@ -127,7 +128,7 @@ node scripts/kit/tracker.mjs gate <T|--auto> [--no-evidence]
 | Check | Local `gate` | `gate --no-evidence` |
 | --- | --- | --- |
 | `task.md` declares `Security: required \| skip` | yes | yes |
-| Working tree clean (tracked files) | yes | yes |
+| Working tree clean: no uncommitted or untracked file outside gitignored paths such as `.kit/logs/` | yes | yes |
 | Commits with `Role: architect`, `Role: tester`, `Role: developer` exist, in that order; the final task commit is `Role: developer`; every non-merge task commit has exactly one of these trailers; no commit whose trailer names the conductor | yes | yes |
 | `docs/tasks/` changed only by `Role: architect` commits | yes | yes |
 | `.kit/lock.json` exists and is valid JSON | yes | yes |
@@ -144,7 +145,7 @@ Exit codes are read from `.kit/logs/<T>/<mode>/exit-codes.txt`. A step may be `s
 node scripts/kit/security-scan.mjs [targetDir]
 ```
 
-Looks for hardcoded secrets (private keys, cloud, GitHub and Slack tokens, `sk-` keys, JWTs, assigned secrets or passwords) and risky patterns. Inside a git work tree it scans the files `git ls-files --cached --others --exclude-standard` lists, so `.gitignore` applies; outside git it walks the directory. It always skips `.git/`, `node_modules/`, `.kit/`, build output and caches (`dist/`, `build/`, `out/`, `.next/`, `.nuxt/`, `coverage/`, `target/`, `.venv/`, `venv/`, `vendor/`, `__pycache__/`), `scripts/kit/`, binary files and files over 1 MB. Exit 0 when the scan completed, with or without findings; exit 2 on a usage error. Findings are leads for the `security` role or a human, not proofs.
+Looks for hardcoded secrets (private keys, AWS, Google API, GitHub, GitLab and Slack tokens, `sk-` keys including `sk-ant-` and `sk-proj-`, JWTs, database URLs with a password, assigned secrets or passwords, several per line) and risky patterns. Inside a git work tree it scans the files `git ls-files --cached --others --exclude-standard` lists, so `.gitignore` applies; outside git it walks the directory. It always skips `.git/`, `node_modules/`, `.kit/`, build output and caches (`dist/`, `build/`, `out/`, `.next/`, `.nuxt/`, `coverage/`, `target/`, `.venv/`, `venv/`, `vendor/`, `__pycache__/`), `scripts/kit/`, binary files and files over 1 MB. Exit 0 when the scan completed, with or without findings; exit 2 on a usage error. Findings are leads for the `security` role or a human, not proofs.
 
 ## Develop the kit
 

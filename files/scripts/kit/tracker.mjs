@@ -20,7 +20,8 @@ const WRITERS = ['architect', 'tester', 'developer'];
 const CI_DIRS = { red: 'ci-red', full: 'ci-full', final: 'ci-final', security: 'ci-security' };
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 // A field starts a line or follows whitespace or sentence punctuation; a status followed by " |" is the unfilled template.
-const field = (name, value) => new RegExp('(?:^|[\\s.!?:;>*\x60])' + name + ':\\s*(' + value + ')\\b(?!\\s*\\|)', 'gim');
+// Field names are case-sensitive (STATUS, LOCK_SHA, RISK), so prose such as "git status: done" never counts.
+const field = (name, value) => new RegExp('(?:^|[\\s.!?:;>*\x60])' + name + ':\\s*(' + value + ')\\b(?!\\s*\\|)', 'gm');
 
 class Fail extends Error {}
 const fail = (m) => { throw new Fail(m); };
@@ -62,6 +63,8 @@ function open(t, args) {
   const sec = args[args.indexOf('--security') + 1];
   if (!args.includes('--security') || !['required', 'skip'].includes(sec)) fail('--security <required|skip> is required');
   if (existsSync(dirOf(t) + '/events.jsonl')) fail('task ' + t + ' is already open');
+  const commands = existsSync('AGENTS.md') ? /^## Commands[ \t]*$([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(readFileSync('AGENTS.md', 'utf8'))?.[1] ?? '' : '';
+  if (commands.includes('<command')) fail('AGENTS.md ## Commands still holds a <command ...> placeholder; write each command, or none');
   const head = tryGit('rev-parse', 'HEAD') || fail('not a git repository with at least one commit');
   const branch = tryGit('rev-parse', '--abbrev-ref', 'HEAD');
   mkdirSync(dirOf(t) + '/reports', { recursive: true });
@@ -89,9 +92,11 @@ function record(t, stage, args) {
   const text = readFileSync(file ?? 0, 'utf8');
   const statuses = [...text.matchAll(field('STATUS', 'DONE|BLOCK|ESCALATE'))];
   if (!statuses.length) fail('record: reply has no "STATUS: DONE|BLOCK|ESCALATE"');
-  const status = statuses.at(-1)[1].toUpperCase();
+  const status = statuses.at(-1)[1];
   const lockSha = [...text.matchAll(field('LOCK_SHA', '[0-9a-f]{7,40}'))].at(-1)?.[1];
-  const risk = [...text.matchAll(field('RISK', 'low|medium|high'))].at(-1)?.[1].toLowerCase();
+  const risk = [...text.matchAll(field('RISK', 'low|medium|high|LOW|MEDIUM|HIGH'))].at(-1)?.[1].toLowerCase();
+  if (stage === 'test-reviewer' && status === 'DONE' && !lockSha) fail('record: test-reviewer DONE needs "LOCK_SHA: <sha>"');
+  if (stage === 'code-reviewer' && status === 'DONE' && !risk) fail('record: code-reviewer DONE needs "RISK: low|medium|high"');
   const headSha = tryGit('rev-parse', 'HEAD');
   // reports/<stage>.md is the latest reply; reports/<seq>-<stage>-<STATUS>.md keeps every reply, numbered across the task, never overwritten.
   const stages = readEvents(t).filter((e) => e.type === 'stage');
@@ -170,8 +175,8 @@ function gate(t, args) {
   const taskFile = 'docs/tasks/' + t + '/task.md';
   const sec = existsSync(taskFile) ? /^[\s>*_-]*Security[*_\s]*:[*_\s\x60]*(required|skip)\b(?!\s*\|)/im.exec(readFileSync(taskFile, 'utf8'))?.[1] : null;
   check('task.md declares Security: required|skip', sec, taskFile + ' missing or has no Security line');
-  const dirty = tryGit('status', '--porcelain', '--untracked-files=no');
-  check('working tree is clean', dirty === '', dirty === null ? 'git failed' : 'uncommitted tracked changes');
+  const dirty = tryGit('status', '--porcelain');
+  check('working tree is clean', dirty === '', dirty === null ? 'git failed' : 'uncommitted or untracked files: ' + dirty.split('\n').map((l) => l.slice(3)).join(', '));
   const open = evidence ? readEvents(t).find((e) => e.type === 'open') : null;
   const { list, base } = commits(open?.head); const roleOf = (r) => list.findIndex((c) => c.roles.includes(r));
   const idx = WRITERS.map(roleOf);

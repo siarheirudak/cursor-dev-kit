@@ -58,8 +58,8 @@ The `Owner answers:` field is mandatory in working-role and checker prompts. On 
 
 When a writing role replies `STATUS: DONE`, commit its work before recording the stage:
 
-1. `git status --porcelain` must list only changes that fit the role: `architect` `docs/tasks/<T>/` and interfaces or stubs; `tester` test files; `developer` production code. A change outside the role's boundary is not committed: send the work back to that role as a BLOCK.
-2. `git add -A` (`.kit/logs/` is gitignored).
+1. `git status --porcelain` (including untracked `??` entries) must list only changes that fit the role: `architect` `docs/tasks/<T>/` and interfaces or stubs; `tester` test files; `developer` production code. A change outside the role's boundary is not committed: send the work back to that role as a BLOCK.
+2. `git add -- <paths>`: stage exactly the paths verified in step 1, including untracked files that belong to the role. Never `git add -A` or `git add .`; anything else left in `git status --porcelain` (for example `.DS_Store` or caches) is reported to the owner, not committed.
 3. `git commit -m "<T> <role>: <short summary>" -m "Role: <role>"`. Never use any other trailer.
 4. Check that the tree is clean and exactly one new commit exists.
 
@@ -97,5 +97,5 @@ Read `.kit/logs/<T>/log.md` and continue after the last DONE stage. If HEAD does
 1. Run `node scripts/kit/tracker.mjs gate <T>`. It must print `GATE: GO` and exit 0. Otherwise stop and report the reason.
 2. Run `node scripts/kit/tracker.mjs check`. It must exit 0.
 3. Push the branch: `git push -u origin <branch>`.
-4. Read `.github/pull_request_template.md`, fill every section with values copied from the task file, reports and logs, and open a Draft PR against the default branch with `gh pr create --draft`.
+4. Read `.github/pull_request_template.md`, fill every section with values copied from the task file, reports and logs, write the result to `.kit/logs/<T>/pr-body.md`, and open the Draft PR against the default branch: `gh pr create --draft --title "<T>: <short title>" --body-file .kit/logs/<T>/pr-body.md`.
 5. Tell the owner the Draft PR is ready. Never merge, approve or mark it ready.

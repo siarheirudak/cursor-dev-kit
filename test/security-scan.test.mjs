@@ -68,6 +68,21 @@ test('build output and caches are skipped outside git too', () => {
   assert.equal(r.status, 0); assert.match(r.stdout, /1 files scanned, 0 finding/);
 });
 
+test('every assignment on a line is checked, and modern key formats are found', () => {
+  const real = 'R3al' + '-T0ken-Value-99';
+  const dir = project({ 'a.js': 'const c = { password: "your-password-here", token: "' + real + '" };\n', 'b.js': 'const c = { apiKey: "' + real + '", secret: "' + real + 'x" };\n',
+    'c.js': 'const k = "sk-' + 'ant-api03-' + 'a1B2c3D4e5F6g7H8i9J0";\nconst p = "sk-' + 'proj-' + 'a1B2c3D4e5F6g7H8i9J0k1";\n',
+    'd.js': 'const g = "AI' + 'za' + 'SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q";\nconst l = "gl' + 'pat-' + 'a1B2c3D4e5F6g7H8i9J0";\n',
+    'e.env': 'DATABASE_URL=postgres' + '://user:pass1234@db.internal/app\nREDIS_URL=redis://localhost:6379\n' });
+  const r = scan(dir); assert.equal(r.status, 0, r.stdout);
+  const ids = (file) => r.stdout.split('\n').filter((l) => l.startsWith(file + ':')).map((l) => l.split(' ')[1]);
+  assert.deepEqual(ids('a.js'), ['[assigned-secret]']); assert.deepEqual(ids('b.js'), ['[assigned-secret]', '[assigned-secret]']);
+  assert.ok(r.stdout.includes('c.js:1 [api-key-sk]') && r.stdout.includes('c.js:2 [api-key-sk]'), r.stdout);
+  assert.ok(r.stdout.includes('d.js:1 [google-api-key]') && r.stdout.includes('d.js:2 [gitlab-token]'), r.stdout);
+  assert.deepEqual(ids('e.env'), ['[db-url-password]']);
+  assert.doesNotMatch(r.stdout, /pass1234|R3al/);
+});
+
 test('targetDir defaults to the current directory; bad usage exits 2', () => {
   const dir = project({ 'x.js': 'eval(1);\n' });
   const r = spawnSync(process.execPath, [SCAN], { cwd: dir, encoding: 'utf8' }); assert.equal(r.status, 0); assert.match(r.stdout, /x\.js:1 \[eval\]/);

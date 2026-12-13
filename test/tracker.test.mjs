@@ -111,8 +111,10 @@ test('gate fails when a commit carries the conductor trailer, in both modes', ()
   for (const a of [[], ['--no-evidence']]) { const g = gate(dir, ...a); assert.equal(g.status, 1); assert.match(g.stdout, /FAIL no commit made under the conductor trailer/); }
 });
 
-test('gate fails on a dirty tracked file, in both modes; untracked files do not count', () => {
-  const dir = pipeline(); write(dir, 'untracked.txt', 'x'); assert.equal(gate(dir).status, 0);
+test('gate fails on a dirty tracked file or untracked junk outside .kit/logs/, in both modes', () => {
+  const junk = pipeline(); write(junk, '.DS_Store', 'x'); write(junk, '.kit/logs/' + T + '/scratch.txt', 'ignored\n');
+  for (const a of [[], ['--no-evidence']]) { const g = gate(junk, ...a); assert.equal(g.status, 1); assert.match(g.stdout, /FAIL working tree is clean \(uncommitted or untracked files: \.DS_Store\)/); }
+  const dir = pipeline(); assert.equal(gate(dir).status, 0);
   write(dir, 'src/impl.js', 'changed\n');
   for (const a of [[], ['--no-evidence']]) { const g = gate(dir, ...a); assert.equal(g.status, 1); assert.match(g.stdout, /FAIL working tree is clean/); }
 });
@@ -405,4 +407,29 @@ test('a task may edit .github/workflows/, but not a managed file from .kit/lock.
   for (const g of [gate(ok), noEvidence(ok)]) { assert.equal(g.status, 0, g.stdout); assert.match(g.stdout, /PASS no protected process file changed in the task/); }
   const bad = pipeline(); commitFiles(bad, 'developer', { '.github/pull_request_template.md': '## Hacked\n' }, T + ' developer template');
   for (const g of [gate(bad), noEvidence(bad)]) { assert.equal(g.status, 1); assert.match(g.stdout, /FAIL no protected process file changed in the task \(changed: \.github\/pull_request_template\.md\)/); }
+});
+
+test('record field names are case-sensitive, test-reviewer DONE needs LOCK_SHA and code-reviewer DONE needs RISK', () => {
+  const dir = repo(); assert.equal(tracker(dir, ['open', T, '--security', 'skip']).status, 0); const sha = sh(dir, 'git', 'rev-parse', 'HEAD');
+  for (const text of ['Ran git status: done\n', 'status: DONE\n', 'Status: DONE\n', 'STATUS: done\n']) {
+    const r = tracker(dir, ['record', T, 'architect'], text); assert.equal(r.status, 1, JSON.stringify(text)); assert.match(r.stderr, /no "STATUS/);
+  }
+  let r = tracker(dir, ['record', T, 'test-reviewer'], 'Fine.\nlock_sha: ' + sha + '\n\nSTATUS: DONE\n'); assert.equal(r.status, 1); assert.match(r.stderr, /test-reviewer DONE needs "LOCK_SHA/);
+  r = tracker(dir, ['record', T, 'code-reviewer'], 'Fine.\n\nSTATUS: DONE\n'); assert.equal(r.status, 1); assert.match(r.stderr, /code-reviewer DONE needs "RISK/);
+  assert.equal(events(dir).length, 1); assert.ok(!existsSync(ctx(dir, 'reports/test-reviewer.md')) && !existsSync(ctx(dir, 'reports/code-reviewer.md')));
+  assert.equal(tracker(dir, ['record', T, 'test-reviewer'], 'Tests miss AC 2.\n\nSTATUS: BLOCK\n').status, 0);
+  assert.equal(tracker(dir, ['record', T, 'code-reviewer'], 'Bug at a.js:3.\n\nSTATUS: BLOCK\n').status, 0);
+  r = tracker(dir, ['record', T, 'code-reviewer'], 'Fine.\nRISK: MEDIUM\n\nSTATUS: DONE\n'); assert.equal(r.status, 0, r.stderr); assert.equal(events(dir).at(-1).risk, 'medium');
+  r = tracker(dir, ['record', T, 'test-reviewer'], 'Fine.\nLOCK_SHA: ' + sha + '\n\nSTATUS: DONE\n'); assert.equal(r.status, 0, r.stderr); assert.equal(events(dir).at(-1).lockSha, sha);
+});
+
+test('open refuses while AGENTS.md ## Commands still holds a <command placeholder', () => {
+  const dir = repo();
+  write(dir, 'AGENTS.md', '# App\n\n## Project overview\n\nUse <command> wisely.\n\n## Commands\n\n- test: npm test\n- lint: <command, e.g. npm run lint>\n\n## Notes\n\nok\n');
+  const r = tracker(dir, ['open', T, '--security', 'skip']); assert.equal(r.status, 1); assert.match(r.stderr, /AGENTS\.md ## Commands still holds a <command/); assert.ok(!existsSync(join(dir, '.kit/logs')));
+  write(dir, 'AGENTS.md', '# App\n\nUse <command> wisely.\n\n## Commands\n\n- test: npm test\n- lint: none\n');
+  assert.equal(tracker(dir, ['open', T, '--security', 'skip']).status, 0);
+  const starter = mkdtempSync(join(tmpdir(), 'kit-starter-')); assert.equal(spawnSync(process.execPath, [join(KIT, 'bin/kit.mjs'), 'sync', starter]).status, 0);
+  sh(starter, 'git', 'init', '-q'); sh(starter, 'git', 'config', 'user.email', 't@example.com'); sh(starter, 'git', 'config', 'user.name', 'T'); sh(starter, 'git', 'add', '-A'); sh(starter, 'git', 'commit', '-q', '-m', 'init');
+  assert.match(tracker(starter, ['open', T, '--security', 'skip']).stderr, /still holds a <command/);
 });

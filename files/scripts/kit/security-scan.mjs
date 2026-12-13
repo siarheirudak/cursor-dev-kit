@@ -18,9 +18,12 @@ const SECRETS = [
   ['github-token', /\b(ghp|gho|ghs|ghu|ghr)_[A-Za-z0-9]{30,}\b|\bgithub_pat_[A-Za-z0-9_]{40,}\b/],
   ['slack-token', /\bxox[abposr]-[A-Za-z0-9-]{10,}\b/],
   ['api-key-sk', /\bsk-[A-Za-z0-9_-]{20,}\b/],
+  ['google-api-key', /\bAIza[0-9A-Za-z_-]{35}/],
+  ['gitlab-token', /\bglpat-[0-9A-Za-z_-]{20,}/],
+  ['db-url-password', /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis):\/\/[^:\s/@]+:[^@\s/]{4,}@/],
   ['jwt', /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/],
 ];
-const ASSIGNED = /\b[\w.]*(secret|token|password|passwd|api[_-]?key|private[_-]?key)\w*["']?\s*[:=]\s*["'`](?<v>[^"'`\s]{12,})["'`]/i;
+const ASSIGNED = /\b[\w.]*(secret|token|password|passwd|api[_-]?key|private[_-]?key)\w*["']?\s*[:=]\s*["'`](?<v>[^"'`\s]{12,})["'`]/gi;
 const RISKS = [
   ['eval', /\beval\s*\(/],
   ['new-function', /\bnew\s+Function\s*\(/],
@@ -59,8 +62,7 @@ function scan(root) {
     files += 1;
     buf.toString('utf8').split('\n').forEach((text, i) => {
       for (const [id, re] of SECRETS) if (re.test(text)) findings.push({ rel, line: i + 1, id, shown: '(value hidden)' });
-      const a = ASSIGNED.exec(text);
-      if (a && !PLACEHOLDER.test(a.groups.v)) findings.push({ rel, line: i + 1, id: 'assigned-secret', shown: '(value hidden)' });
+      for (const a of text.matchAll(ASSIGNED)) if (!PLACEHOLDER.test(a.groups.v)) findings.push({ rel, line: i + 1, id: 'assigned-secret', shown: '(value hidden)' });
       for (const [id, re] of RISKS) if (re.test(text)) findings.push({ rel, line: i + 1, id, shown: text.trim().slice(0, 120) });
     });
   }
