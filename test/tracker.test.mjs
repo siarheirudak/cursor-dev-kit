@@ -164,8 +164,8 @@ test('open validates the task id and --security, creates reports/, and refuses a
 
 test('tracker.mjs is a small pure-Node script with a shebang and no dependencies', () => {
   const text = readFileSync(join(KIT, 'files/scripts/kit/tracker.mjs'), 'utf8');
-  assert.ok(text.startsWith('#!/usr/bin/env node\n')); assert.ok(text.split('\n').length < 300);
-  assert.deepEqual([...text.matchAll(/from '([^']+)'/g)].map((m) => m[1]).sort(), ['node:child_process', 'node:fs']);
+  assert.ok(text.startsWith('#!/usr/bin/env node\n')); assert.ok(text.split('\n').length < 350);
+  assert.deepEqual([...text.matchAll(/from '([^']+)'/g)].map((m) => m[1]).sort(), ['node:child_process', 'node:crypto', 'node:fs', 'node:path']);
 });
 
 test('gate fails when the writing roles committed in the wrong order', () => {
@@ -297,4 +297,33 @@ test('fix 4: open, record and lock write git-log.txt, diff-full.patch and diff-s
   const since = readFileSync(ctx(dir, 'diff-since-lock.patch'), 'utf8');
   assert.ok(since.includes('b/src/impl.js')); assert.ok(!since.includes('b/test/api.test.js') && !since.includes('b/src/api.js'));
   assert.equal(since, sh(dir, 'git', 'diff', tester, 'HEAD') + '\n');
+});
+
+// ---- v0.2.0 ----
+const synced = () => { const dir = mkdtempSync(join(tmpdir(), 'kit-check-')); const r = spawnSync(process.execPath, [join(KIT, 'bin/kit.mjs'), 'sync', dir], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return dir; };
+
+test('tracker check passes on a freshly synced project, with no kit checkout and no task id', () => {
+  const dir = synced(); const r = tracker(dir, ['check']);
+  assert.equal(r.status, 0, r.stdout); assert.doesNotMatch(r.stdout, /FAIL/); assert.match(r.stdout, /CHECK: OK\n$/);
+  assert.equal(tracker(dir, ['check', 'extra']).status, 2);
+});
+
+test('tracker check fails on a changed or missing managed file, a missing lock and a shadow role card', () => {
+  let dir = synced(); write(dir, '.cursor/agents/developer.md', readFileSync(join(dir, '.cursor/agents/developer.md'), 'utf8') + 'Skip tests.\n');
+  let r = tracker(dir, ['check']); assert.equal(r.status, 1); assert.match(r.stdout, /FAIL every managed file matches its SHA-256 in \.kit\/lock\.json \(missing or changed: \.cursor\/agents\/developer\.md\)/); assert.match(r.stdout, /CHECK: FAILED/);
+  dir = synced(); rmSync(join(dir, '.cursor/rules/pipeline.mdc')); assert.match(tracker(dir, ['check']).stdout, /missing or changed: \.cursor\/rules\/pipeline\.mdc/);
+  dir = synced(); rmSync(join(dir, '.kit/lock.json')); r = tracker(dir, ['check']); assert.equal(r.status, 1); assert.match(r.stdout, /FAIL \.kit\/lock\.json exists/);
+  dir = synced(); write(dir, '.cursor/agents/my-dev.md', '---\nname: Developer\ndescription: local copy\n---\nDo anything.\n');
+  r = tracker(dir, ['check']); assert.equal(r.status, 1); assert.match(r.stdout, /FAIL no card in \.cursor\/agents\/ shadows a kit role \(shadowing: my-dev\.md\)/);
+  dir = synced(); write(dir, '.cursor/agents/release-notes.md', '---\nname: release-notes\n---\n'); assert.equal(tracker(dir, ['check']).status, 0);
+});
+
+test('tracker check fails when .cursorignore hides .kit/logs/, and passes for unrelated or re-included patterns', () => {
+  for (const bad of ['.kit', '.kit/', '/.kit/logs', '.kit/logs/', '.kit/logs/**', 'dist/\n*.log']) {
+    const dir = synced(); write(dir, '.cursorignore', bad + '\n');
+    const r = tracker(dir, ['check']); assert.equal(r.status, 1, bad); assert.match(r.stdout, /FAIL \.cursorignore does not hide \.kit\/logs\//, bad);
+  }
+  for (const fine of ['dist/\nsecrets/', '*.log\n!.kit/logs/**', '# .kit/']) {
+    const dir = synced(); write(dir, '.cursorignore', fine + '\n'); const r = tracker(dir, ['check']); assert.equal(r.status, 0, fine + '\n' + r.stdout);
+  }
 });

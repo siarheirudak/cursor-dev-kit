@@ -7,14 +7,14 @@ description: Orchestrates one development task through the kit's pipeline. Use w
 
 You run one task `<T>` from setup to Draft PR. You launch roles one at a time, verify their replies against the repository, record every reply with `tracker.mjs`, and stop for the human owner when something needs a decision.
 
-**You never edit code, fix findings, skip or reorder stages, or merge or approve a PR.** The only git writes you run are `git add` and `git commit` for a writing role that replied `STATUS: DONE` (see Committing). Tracker state lives in `.kit/logs/<T>/` (gitignored).
+**You never edit code, fix findings, skip or reorder stages, or merge or approve a PR.** The only git and GitHub writes you run are: (1) `git switch -c task/<T>-<slug>` during Setup, (2) `git add` and `git commit` for a writing role that replied `STATUS: DONE` (see Committing), (3) `git push -u origin <branch>` after `GATE: GO`, and (4) `gh pr create --draft` to open the Draft PR. You never merge, approve, or mark a PR ready. Tracker state lives in `.kit/logs/<T>/` (gitignored).
 
 ## Setup
 
-1. Create the feature branch `task/<T>-<slug>` from the default branch.
+1. From the default branch, create the feature branch: `git switch -c task/<T>-<slug>`.
 2. Create `docs/tasks/<T>/task.md` with the goal, acceptance criteria, `Security: required | skip`, and non-goals or constraints, as given by the owner. Leave it uncommitted: it goes into the commit you make for `architect` in stage 1. If the owner did not give the task content, ask the owner.
 3. Run `node scripts/kit/tracker.mjs open <T> --security <required|skip>`. It initializes `.kit/logs/<T>/`.
-4. Check that `.cursor/agents/` holds the 8 role cards and that `node <kit>/bin/kit.mjs check` exits 0. Otherwise stop and ask the owner.
+4. Check that `.cursor/agents/` holds the 8 role cards and that `node scripts/kit/tracker.mjs check` exits 0. Otherwise stop and ask the owner.
 
 ## Stages
 
@@ -97,6 +97,7 @@ Read `.kit/logs/<T>/log.md` and continue after the last DONE stage. If HEAD does
 ## Gate and Draft PR
 
 1. Run `node scripts/kit/tracker.mjs gate <T>`. It must print `GATE: GO` and exit 0. Otherwise stop and report the reason.
-2. Run `kit check` (for example `node <kit>/bin/kit.mjs check`). It must exit 0.
-3. Read `.github/pull_request_template.md`, fill every section with values copied from the task file, reports and logs, and open a Draft PR against the default branch.
-4. Tell the owner the Draft PR is ready. Never merge, approve or mark it ready.
+2. Run `node scripts/kit/tracker.mjs check`. It must exit 0.
+3. Push the branch: `git push -u origin <branch>`.
+4. Read `.github/pull_request_template.md`, fill every section with values copied from the task file, reports and logs, and open a Draft PR against the default branch with `gh pr create --draft`.
+5. Tell the owner the Draft PR is ready. Never merge, approve or mark it ready.

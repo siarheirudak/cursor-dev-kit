@@ -45,10 +45,12 @@ node <kit>/bin/kit.mjs sync <project-dir>
 
 ```
 node <kit>/bin/kit.mjs check <project-dir>
+node scripts/kit/tracker.mjs check
 node scripts/kit/tracker.mjs gate <T> --no-evidence
 ```
 
 - `check` is read-only. It exits 1 on a missing or changed managed file, a missing, stale or mismatched `.kit/lock.json` (including one written by another kit name), or a project card that shadows a kit role. On success it prints `OK (v<version>, 13 managed files match .kit/lock.json)`.
+- `tracker.mjs check` is the same integrity check without a kit checkout: run from the project root, it verifies every file listed in `.kit/lock.json` against its SHA-256, that no card in `.cursor/agents/` shadows a kit role, and that `.cursorignore` (if present) does not hide `.kit/logs/`. The conductor runs it at setup and before the Draft PR.
 - `gate <T> --no-evidence` runs the gate checks that need only git and the repository (see Gate), for CI where the gitignored `.kit/logs/` is absent.
 
 ## The pipeline
@@ -74,11 +76,12 @@ Key rules:
 - The 4 checkers have `readonly: true`, enforced by Cursor, so they cannot run Shell or git. They read the git context files that `tracker.mjs` writes (see below).
 - Runtime logs, reports and tracker events live in `.kit/logs/<T>/`, which is gitignored. Only `docs/tasks/<T>/task.md` and the role commits go into git.
 - A BLOCK goes back to the role that owns the defect (at most 3 loops per stage); an ESCALATE pauses for the owner, and the owner's answer is passed to the re-run in `Owner answers:`.
-- After `GATE: GO` and a passing `check`, the conductor opens a Draft PR. Only the human owner approves and merges.
+- After `GATE: GO` and a passing `tracker.mjs check`, the conductor pushes the branch and opens a Draft PR. Only the human owner approves and merges.
 
 ## Tracker
 
 ```
+node scripts/kit/tracker.mjs check
 node scripts/kit/tracker.mjs open <T> --security <required|skip>
 node scripts/kit/tracker.mjs record <T> <stage>   # full subagent reply on stdin
 node scripts/kit/tracker.mjs lock <T> <sha>       # HEAD approved by test-reviewer

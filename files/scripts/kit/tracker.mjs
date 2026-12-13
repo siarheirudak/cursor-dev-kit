@@ -2,9 +2,12 @@
 // Process tracker of the kit: records pipeline stages and checks the final gate. Runtime state lives in .kit/logs/<T>/ (gitignored).
 // Pure Node ESM, zero dependencies, stack-agnostic. Usage: see USAGE below.
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const USAGE = 'usage: node scripts/kit/tracker.mjs <command>\n'
+  + '  check                                 verify the installed kit: .kit/lock.json hashes, no shadow role cards, .cursorignore\n'
   + '  open <T> --security <required|skip>   create .kit/logs/<T>/ and write the open event\n'
   + '  lock <T> <sha>                        record the reviewed test commit\n'
   + '  record <T> <stage>                    read a subagent reply on stdin; save the report and the stage event\n'
@@ -105,9 +108,45 @@ function exitCodes(file) {
   return readFileSync(file, 'utf8').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const m = /^([\w-]+)=(-?\d+|skipped)$/.exec(l); return m ? [m[1], m[2] === 'skipped' ? 'skipped' : Number(m[2])] : [l, NaN]; });
 }
 
+// Collects PASS/FAIL lines; done() prints them and returns the exit code.
+function checks() {
+  const results = [];
+  const check = (name, ok, why) => results.push({ name, ok: Boolean(ok), why: ok ? '' : ' (' + why + ')' });
+  const done = (go = 'OK', nogo = 'FAILED') => {
+    for (const r of results) console.log((r.ok ? 'PASS ' : 'FAIL ') + r.name + r.why);
+    const ok = results.every((r) => r.ok); console.log(ok ? go : nogo); return ok ? 0 : 1;
+  };
+  return { check, done };
+}
+
+// .cursorignore lines that hide .kit/logs/ from agents: the folder itself, or *.log without a !.kit/logs/** re-include.
+function logsHidden(text) {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+  return lines.filter((l) => /^\/?\.kit(\/logs)?(\/|\/\*\*)?$/.test(l) || (l === '*.log' && !lines.includes('!.kit/logs/**')));
+}
+
+// Integrity of the installed kit, self-contained in the project: no kit checkout needed locally, in Cloud Agents or in CI.
+function kitCheck() {
+  const { check, done } = checks();
+  let files = null; try { files = JSON.parse(readFileSync('.kit/lock.json', 'utf8')).files; } catch { /* reported below */ }
+  if (!files || typeof files !== 'object') files = null;
+  check('.kit/lock.json exists, is valid JSON and lists files', files, 'missing or invalid');
+  const changed = Object.entries(files || {}).filter(([rel, h]) => !existsSync(rel) || createHash('sha256').update(readFileSync(rel)).digest('hex') !== h).map(([rel]) => rel);
+  check('every managed file matches its SHA-256 in .kit/lock.json', files && !changed.length, changed.length ? 'missing or changed: ' + changed.join(', ') : 'no lock');
+  const roles = Object.keys(files || {}).map((f) => /^\.cursor\/agents\/([\w.-]+)\.md$/.exec(f)?.[1].toLowerCase()).filter(Boolean);
+  const shadows = (existsSync('.cursor/agents') ? readdirSync('.cursor/agents') : []).filter((f) => f.endsWith('.md') && !(('.cursor/agents/' + f) in (files || {}))).filter((f) => {
+    const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(readFileSync(join('.cursor/agents', f), 'utf8'))?.[1] ?? '';
+    return [f.slice(0, -3), /^name:\s*(\S+)/m.exec(fm)?.[1] ?? ''].some((n) => roles.includes(n.toLowerCase()));
+  });
+  check('no card in .cursor/agents/ shadows a kit role', !shadows.length, 'shadowing: ' + shadows.join(', '));
+  const hidden = existsSync('.cursorignore') ? logsHidden(readFileSync('.cursorignore', 'utf8')) : [];
+  check('.cursorignore does not hide .kit/logs/', !hidden.length, 'blocking lines: ' + hidden.join(', '));
+  return done('CHECK: OK', 'CHECK: FAILED');
+}
+
 function gate(t, args) {
   checkId(t); const evidence = !args.includes('--no-evidence');
-  const results = []; const check = (name, ok, why) => results.push({ name, ok: Boolean(ok), why: ok ? '' : ' (' + why + ')' });
+  const { check, done } = checks();
   const taskFile = 'docs/tasks/' + t + '/task.md';
   const sec = existsSync(taskFile) ? /^[\s>*_-]*Security[*_\s]*:[*_\s\x60]*(required|skip)\b(?!\s*\|)/im.exec(readFileSync(taskFile, 'utf8'))?.[1] : null;
   check('task.md declares Security: required|skip', sec, taskFile + ' missing or has no Security line');
@@ -157,13 +196,12 @@ function gate(t, args) {
       check(mode + '/exit-codes.txt ' + rule, ok, rows ? rows.map(([n, c]) => n + '=' + c).join(' ') || 'empty' : 'missing');
     }
   }
-  for (const r of results) console.log((r.ok ? 'PASS ' : 'FAIL ') + r.name + r.why);
-  const go = results.every((r) => r.ok);
-  console.log(go ? 'GATE: GO' : 'GATE: NO-GO'); return go ? 0 : 1;
+  return done('GATE: GO', 'GATE: NO-GO');
 }
 
 try {
   const [cmd, t, ...rest] = process.argv.slice(2);
+  if (cmd === 'check' && !t) process.exit(kitCheck());
   if (!['open', 'lock', 'record', 'gate'].includes(cmd) || !t) { console.error(USAGE); process.exit(2); }
   if (cmd === 'open') open(t, rest); else if (cmd === 'lock') lock(t, rest[0]); else if (cmd === 'record') record(t, rest[0]);
   else process.exit(gate(t, rest));
