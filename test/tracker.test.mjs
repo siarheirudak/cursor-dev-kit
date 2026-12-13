@@ -385,3 +385,17 @@ test('record --file reads the reply from a file; stdin still works; a missing fi
   }
   assert.equal(events(dir).length, n); assert.ok(!existsSync(ctx(dir, 'reports/developer.md')));
 });
+
+test('record keeps an immutable numbered copy of every reply and prints the BLOCK count of the stage', () => {
+  const dir = repo(); assert.equal(tracker(dir, ['open', T, '--security', 'skip']).status, 0);
+  let r = tracker(dir, ['record', T, 'auditor'], 'Finding A1: missing trailer.\n\nSTATUS: BLOCK\n'); assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /record: auditor BLOCK blocks=1\/3 \(reports\/01-auditor-BLOCK\.md\)/);
+  r = tracker(dir, ['record', T, 'auditor'], 'All fixed.\n\nSTATUS: DONE\n'); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /blocks=1\/3/);
+  assert.equal(readFileSync(ctx(dir, 'reports/01-auditor-BLOCK.md'), 'utf8'), 'Finding A1: missing trailer.\n\nSTATUS: BLOCK\n');
+  assert.equal(readFileSync(ctx(dir, 'reports/02-auditor-DONE.md'), 'utf8'), 'All fixed.\n\nSTATUS: DONE\n');
+  assert.equal(readFileSync(ctx(dir, 'reports/auditor.md'), 'utf8'), 'All fixed.\n\nSTATUS: DONE\n');
+  assert.deepEqual(events(dir).filter((e) => e.type === 'stage').map((e) => e.report), ['reports/01-auditor-BLOCK.md', 'reports/02-auditor-DONE.md']);
+  assert.match(tracker(dir, ['record', T, 'tester'], 'STATUS: BLOCK\n').stdout, /record: tester BLOCK blocks=1\/3 \(reports\/03-tester-BLOCK\.md\)/);
+  assert.match(tracker(dir, ['record', T, 'auditor'], 'STATUS: BLOCK\n').stdout, /blocks=2\/3/);
+  assert.match(readFileSync(ctx(dir, 'log.md'), 'utf8'), /auditor BLOCK .*blocks=2\/3 reports\/04-auditor-BLOCK\.md/);
+});

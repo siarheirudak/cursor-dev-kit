@@ -73,7 +73,7 @@ Write the subagent's full reply, unchanged, to `.kit/logs/<T>/last-reply.md` (ov
 node scripts/kit/tracker.mjs record <T> <stage> --file .kit/logs/<T>/last-reply.md
 ```
 
-The tracker appends to `.kit/logs/<T>/events.jsonl` and `.kit/logs/<T>/log.md` and writes `.kit/logs/<T>/reports/<stage>.md`. Tracker files are never committed, so the branch keeps only the commits you make for the writing roles. Owner answers to spec or product escalations are persisted in git by `architect`, which records them in a `## Owner clarifications` section of `docs/tasks/<T>/task.md`, so later roles read them from the task file.
+The tracker appends to `.kit/logs/<T>/events.jsonl` and `.kit/logs/<T>/log.md` and writes `.kit/logs/<T>/reports/<stage>.md` (the latest reply) plus an immutable numbered copy `reports/<seq>-<stage>-<STATUS>.md`, so earlier findings stay readable after a retry. Tracker files are never committed, so the branch keeps only the commits you make for the writing roles. Owner answers to spec or product escalations are persisted in git by `architect`, which records them in a `## Owner clarifications` section of `docs/tasks/<T>/task.md`, so later roles read them from the task file.
 
 ## Loops and escalation
 
@@ -86,7 +86,7 @@ The tracker appends to `.kit/logs/<T>/events.jsonl` and `.kit/logs/<T>/log.md` a
 | ESCALATE from any role | Pause at once and ask the owner: stage, HEAD, the role's blocking questions for this stage as one concise numbered list with options for each, evidence. Pass the owner's answers in `Owner answers:` on the re-run. Answers that decide spec or product behaviour are persisted by `architect` in `## Owner clarifications` of `docs/tasks/<T>/task.md`. After `LOCK_SHA`, `developer` never edits `docs/tasks/`; if such an answer changes the spec or behaviour, route back to `architect` to update `task.md`, then run the stages after it again; `test-reviewer` then locks the new `HEAD`. |
 | Missing or malformed STATUS, or a failed check | Relaunch once with the same prompt; if it fails again, ask the owner. |
 
-Retry cap: at most 3 BLOCK loops per stage. After the third, stop and escalate to the owner. Count loops from `.kit/logs/<T>/log.md`, not from memory.
+Retry cap: at most 3 BLOCK loops per stage. After the third, stop and escalate to the owner. Count loops from the `blocks=<n>/3` that `record` prints for the stage (counted from `.kit/logs/<T>/events.jsonl`), not from memory.
 
 ## Resume
 

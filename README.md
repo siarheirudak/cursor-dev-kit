@@ -109,7 +109,7 @@ node scripts/kit/tracker.mjs gate <T|--auto> [--no-evidence]
 ```
 
 - `open` creates `.kit/logs/<T>/` and records the base HEAD, branch and security mode.
-- `record` saves the reply as `reports/<stage>.md` and appends to `events.jsonl` and `log.md`. It reads the last `STATUS: DONE | BLOCK | ESCALATE`, `LOCK_SHA:` and `RISK:`, also when the field is glued to the previous sentence; an unfilled `DONE | BLOCK | ESCALATE` template is rejected.
+- `record` saves the reply as `reports/<stage>.md` (latest) and as an immutable numbered copy `reports/<seq>-<stage>-<STATUS>.md` (for example `reports/03-ci-red-BLOCK.md`), appends to `events.jsonl` and `log.md`, and prints `blocks=<n>/3` for the stage. It reads the last `STATUS: DONE | BLOCK | ESCALATE`, `LOCK_SHA:` and `RISK:`, also when the field is glued to the previous sentence; an unfilled `DONE | BLOCK | ESCALATE` template is rejected.
 - `lock` records the `HEAD` approved by `test-reviewer`; a later approval (for example after `Owner clarifications`) re-locks at the new `HEAD`.
 - **Git context for the checkers:** `open`, `record` and `lock` refresh these files in `.kit/logs/<T>/`:
   - `git-log.txt`: `git log --stat` from the base HEAD to `HEAD`, with commit messages and trailers;

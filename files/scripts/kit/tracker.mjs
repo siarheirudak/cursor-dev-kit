@@ -94,11 +94,16 @@ function record(t, stage, args) {
   const lockSha = [...text.matchAll(field('LOCK_SHA', '[0-9a-f]{7,40}'))].at(-1)?.[1];
   const risk = [...text.matchAll(field('RISK', 'low|medium|high'))].at(-1)?.[1].toLowerCase();
   const headSha = tryGit('rev-parse', 'HEAD');
+  // reports/<stage>.md is the latest reply; reports/<seq>-<stage>-<STATUS>.md keeps every reply, numbered across the task, never overwritten.
+  const stages = readEvents(t).filter((e) => e.type === 'stage');
+  const report = 'reports/' + String(stages.length + 1).padStart(2, '0') + '-' + stage + '-' + status + '.md';
+  const blocks = stages.filter((e) => e.stage === stage && e.status === 'BLOCK').length + (status === 'BLOCK' ? 1 : 0);
+  writeFileSync(dirOf(t) + '/' + report, text, { flag: 'wx' });
   writeFileSync(dirOf(t) + '/reports/' + stage + '.md', text);
-  emit(t, { type: 'stage', stage, status, headSha, ...(risk && { risk }), ...(lockSha && { lockSha }) },
-    stage + ' ' + status + ' head=' + (headSha || '').slice(0, 7) + (risk ? ' risk=' + risk : '') + (lockSha ? ' lock=' + lockSha.slice(0, 7) : ''));
+  emit(t, { type: 'stage', stage, status, headSha, report, ...(risk && { risk }), ...(lockSha && { lockSha }) },
+    stage + ' ' + status + ' head=' + (headSha || '').slice(0, 7) + (risk ? ' risk=' + risk : '') + (lockSha ? ' lock=' + lockSha.slice(0, 7) : '') + ' blocks=' + blocks + '/3 ' + report);
   refreshContext(t);
-  console.log('record: ' + stage + ' ' + status);
+  console.log('record: ' + stage + ' ' + status + ' blocks=' + blocks + '/3 (' + report + ')');
 }
 
 // Commit history of the task: since the base HEAD recorded by open, else since the merge-base with a default branch, else everything.
