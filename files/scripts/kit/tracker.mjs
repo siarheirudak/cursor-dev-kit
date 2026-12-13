@@ -18,7 +18,6 @@ const STAGES = ['architect', 'tester', 'ci-red', 'test-reviewer', 'developer', '
 const SECURITY_STAGES = ['ci-security', 'security'];
 const WRITERS = ['architect', 'tester', 'developer'];
 const CI_DIRS = { red: 'ci-red', full: 'ci-full', final: 'ci-final', security: 'ci-security' };
-const PROTECTED = (p) => p === 'AGENTS.md' || ['.cursor/', '.github/', '.kit/', 'scripts/kit/'].some((d) => p.startsWith(d));
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 // A field starts a line or follows whitespace or sentence punctuation; a status followed by " |" is the unfilled template.
 const field = (name, value) => new RegExp('(?:^|[\\s.!?:;>*\x60])' + name + ':\\s*(' + value + ')\\b(?!\\s*\\|)', 'gim');
@@ -187,7 +186,9 @@ function gate(t, args) {
   check('.kit/lock.json exists and is valid JSON', lockOk, 'missing or invalid');
   const specEdits = list.filter((c) => !c.roles.includes('architect') && touched(c.sha).some((p) => p.startsWith('docs/tasks/')));
   check('docs/tasks/ changed only by architect commits', specEdits.length === 0, 'changed by ' + specEdits.map((c) => c.sha.slice(0, 7)).join(', '));
-  const prot = names(base, 'HEAD').filter(PROTECTED);
+  // Protected: AGENTS.md, the kit folders and every managed file in .kit/lock.json; other paths such as .github/workflows/ stay project-owned.
+  let locked = []; try { locked = Object.keys(JSON.parse(readFileSync('.kit/lock.json', 'utf8')).files || {}); } catch { /* reported above */ }
+  const prot = names(base, 'HEAD').filter((p) => p === 'AGENTS.md' || locked.includes(p) || ['.cursor/', '.kit/', 'scripts/kit/'].some((d) => p.startsWith(d)));
   check('no protected process file changed in the task', prot.length === 0, 'changed: ' + prot.join(', '));
   const testers = list.filter((c) => c.roles.includes('tester'));
   let lockCommit = testers.at(-1)?.sha || null; let lockWhy = lockCommit ? '' : 'no Role: tester commit';

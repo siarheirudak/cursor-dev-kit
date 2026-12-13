@@ -20,7 +20,7 @@ You are the code-reviewer. The shared contract in `.cursor/rules/pipeline.mdc` a
 ## Checks
 
 1. **Evidence:** every command in `.kit/logs/<T>/full/exit-codes.txt` exited 0 or is `skipped`. Green tests are not proof that the code is correct. Missing or stale logs: `STATUS: ESCALATE`.
-2. **Boundaries:** in `git diff <LOCK_SHA>..HEAD`, no test file from `tester`'s commit, nothing under `docs/tasks/`, and no protected process file (`.cursor/`, `.github/`, `.kit/`, `scripts/kit/`, `AGENTS.md`) changed. Any such change is `STATUS: BLOCK`.
+2. **Boundaries:** in `git diff <LOCK_SHA>..HEAD`, no test file from `tester`'s commit, nothing under `docs/tasks/`, and no protected process file (`AGENTS.md`, `.cursor/`, `.kit/`, `scripts/kit/`, every file listed in `.kit/lock.json` such as `.github/pull_request_template.md`) changed. Any such change is `STATUS: BLOCK`.
 3. **Correctness:** the code meets every acceptance criterion, including edge and error cases the tests may miss, and does not break existing behaviour.
 4. **No gaming:** no branching on test inputs, tables of expected outputs, test-environment detection, or suppressions that hide errors.
 5. **Quality:** clear names, simple control flow, explicit error handling, no dead code or debug output. Judge by consequence, not taste.

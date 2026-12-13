@@ -131,7 +131,7 @@ node scripts/kit/tracker.mjs gate <T|--auto> [--no-evidence]
 | Commits with `Role: architect`, `Role: tester`, `Role: developer` exist, in that order; the final task commit is `Role: developer`; every non-merge task commit has exactly one of these trailers; no commit whose trailer names the conductor | yes | yes |
 | `docs/tasks/` changed only by `Role: architect` commits | yes | yes |
 | `.kit/lock.json` exists and is valid JSON | yes | yes |
-| No protected process file changed in the task (`AGENTS.md`, `.cursor/`, `.github/`, `.kit/`, `scripts/kit/`) | yes | yes |
+| No protected process file changed in the task (`AGENTS.md`, `.cursor/`, `.kit/`, `scripts/kit/` and every managed file in `.kit/lock.json`, such as `.github/pull_request_template.md`; `.github/workflows/` stays editable) | yes | yes |
 | Files changed by `tester` are unchanged after the test lock | yes, lock from the lock event | yes, lock = last `Role: tester` commit |
 | Open event matches `task.md`; every required stage's latest status is DONE and its report exists; lock event is an ancestor of `HEAD` | yes | skipped |
 | CI exit codes | yes | skipped |

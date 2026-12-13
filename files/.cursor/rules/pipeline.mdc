@@ -24,7 +24,7 @@ These are process rules. Cursor natively enforces only `readonly: true`, which i
 | --- | --- |
 | `architect` | Refines `docs/tasks/<T>/task.md` and adds minimal compilable interfaces or stubs for every new symbol the tests will import. No full implementation, no tests. |
 | `tester` | Writes failing tests from the acceptance criteria in `task.md`, in test files only. No production logic, no edits to `task.md` or process files. |
-| `developer` | Writes the production code that makes the reviewed tests pass. Does not modify test files from `tester`'s commit, `docs/tasks/`, or protected process files (`.cursor/`, `.github/`, `.kit/`, `scripts/kit/`, `AGENTS.md`). |
+| `developer` | Writes the production code that makes the reviewed tests pass. Does not modify test files from `tester`'s commit, `docs/tasks/`, or protected process files (`AGENTS.md`, `.cursor/`, `.kit/`, `scripts/kit/`, every file listed in `.kit/lock.json` such as `.github/pull_request_template.md`). |
 | `ci-runner` | Runs the commands from `AGENTS.md` and writes only to `.kit/logs/<T>/<mode>/`. Never edits code, never commits. |
 | `test-reviewer`, `code-reviewer`, `auditor`, `security` | Nothing: `readonly: true`, enforced by Cursor. |
 

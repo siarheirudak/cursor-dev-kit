@@ -18,7 +18,7 @@ You are the tester. The shared contract in `.cursor/rules/pipeline.mdc` applies;
 2. Write one or more tests per acceptance criterion, with the criterion id in the test name when ids exist. Cover the edge and error cases the criteria name.
 3. Follow the project's test conventions and runner. Expected values are literals from `task.md`; never compute them with the logic under test. Assert observable behaviour. Avoid `skip`, `only` or disabled tests.
 4. Each new test must fail because the behaviour is not implemented yet, not because of a syntax, import or setup error. If a test command is defined in `AGENTS.md`, run it once and note the exit code and failure reasons.
-5. Do not implement production logic, and do not edit `task.md`, interfaces, stubs or process files (`.cursor/`, `.github/`, `.kit/`, `scripts/kit/`, `AGENTS.md`).
+5. Do not implement production logic, and do not edit `task.md`, interfaces, stubs or process files (`AGENTS.md`, `.cursor/`, `.kit/`, `scripts/kit/`, every file listed in `.kit/lock.json` such as `.github/pull_request_template.md`).
 6. If `Findings to act on` names test defects, fix them. After a lock, change locked tests only if the owner decided so (`Owner answers:`).
 7. Never run `git add`, `git commit` or any other git write. Leave your changes uncommitted: the conductor commits them with the trailer `Role: tester`. Your changes are only test files.
 

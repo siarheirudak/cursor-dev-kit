@@ -22,7 +22,7 @@ function repo() {
   sh(dir, 'git', 'init', '-q', '-b', 'main'); sh(dir, 'git', 'config', 'user.email', 't@example.com'); sh(dir, 'git', 'config', 'user.name', 'T');
   mkdirSync(join(dir, 'scripts/kit'), { recursive: true });
   copyFileSync(join(KIT, 'files/scripts/kit/tracker.mjs'), join(dir, 'scripts/kit/tracker.mjs'));
-  write(dir, '.kit/lock.json', JSON.stringify({ kit: { name: 'cursor-dev-kit', version: '9.9.9' }, files: {} }));
+  write(dir, '.kit/lock.json', JSON.stringify({ kit: { name: 'cursor-dev-kit', version: '9.9.9' }, files: { '.github/pull_request_template.md': '0'.repeat(64) } }));
   write(dir, '.gitignore', '.kit/logs/\n');
   sh(dir, 'git', 'add', '-A'); sh(dir, 'git', 'commit', '-q', '-m', 'init');
   return dir;
@@ -240,7 +240,7 @@ test('fix 3: a deleted locked test file also fails; an untouched test file passe
 });
 
 test('fix 3: changing a protected process file in a task commit fails the gate in both modes, naming the file', () => {
-  for (const file of ['.cursor/rules/pipeline.mdc', 'AGENTS.md', 'scripts/kit/security-scan.mjs', '.github/workflows/ci.yml']) {
+  for (const file of ['.cursor/rules/pipeline.mdc', 'AGENTS.md', 'scripts/kit/security-scan.mjs', '.github/pull_request_template.md']) {
     const dir = pipeline();
     commitFiles(dir, 'developer', { [file]: 'changed by the task\n' }, T + ' developer tweak');
     for (const g of [gate(dir), noEvidence(dir)]) {
@@ -398,4 +398,11 @@ test('record keeps an immutable numbered copy of every reply and prints the BLOC
   assert.match(tracker(dir, ['record', T, 'tester'], 'STATUS: BLOCK\n').stdout, /record: tester BLOCK blocks=1\/3 \(reports\/03-tester-BLOCK\.md\)/);
   assert.match(tracker(dir, ['record', T, 'auditor'], 'STATUS: BLOCK\n').stdout, /blocks=2\/3/);
   assert.match(readFileSync(ctx(dir, 'log.md'), 'utf8'), /auditor BLOCK .*blocks=2\/3 reports\/04-auditor-BLOCK\.md/);
+});
+
+test('a task may edit .github/workflows/, but not a managed file from .kit/lock.json such as .github/pull_request_template.md', () => {
+  const ok = pipeline(); commitFiles(ok, 'developer', { '.github/workflows/ci.yml': 'name: ci\n' }, T + ' developer ci');
+  for (const g of [gate(ok), noEvidence(ok)]) { assert.equal(g.status, 0, g.stdout); assert.match(g.stdout, /PASS no protected process file changed in the task/); }
+  const bad = pipeline(); commitFiles(bad, 'developer', { '.github/pull_request_template.md': '## Hacked\n' }, T + ' developer template');
+  for (const g of [gate(bad), noEvidence(bad)]) { assert.equal(g.status, 1); assert.match(g.stdout, /FAIL no protected process file changed in the task \(changed: \.github\/pull_request_template\.md\)/); }
 });
