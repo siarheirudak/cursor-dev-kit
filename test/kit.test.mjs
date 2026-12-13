@@ -280,7 +280,7 @@ test('all 8 role cards exist, carry name/description frontmatter matching the fi
   }
   assert.deepEqual(readonly.sort(), [...CHECKERS].sort());
   for (const role of ['architect', 'tester', 'developer']) assert.ok(read(KIT, 'files/.cursor/agents/' + role + '.md').includes(BT + 'Role: ' + role + BT), role + ' commit trailer');
-  assert.match(read(KIT, 'files/.cursor/agents/test-reviewer.md'), /LOCK_SHA: <exact git commit sha of tester's commit>/);
+  assert.match(read(KIT, 'files/.cursor/agents/test-reviewer.md'), /LOCK_SHA: <exact git commit sha of HEAD>/);
   assert.match(read(KIT, 'files/.cursor/agents/code-reviewer.md'), /RISK: low \| medium \| high/);
   assert.match(read(KIT, 'files/.cursor/agents/code-reviewer.md'), /git diff <LOCK_SHA>\.\.HEAD/);
   const ci = read(KIT, 'files/.cursor/agents/ci-runner.md');

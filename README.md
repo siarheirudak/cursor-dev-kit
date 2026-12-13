@@ -61,7 +61,7 @@ The conductor moves a task through the stages, launches one role at a time, and 
 | `tester` | writes | Writes failing tests from the acceptance criteria. |
 | `developer` | writes | Writes production code that makes the reviewed tests pass. |
 | `ci-runner` | runs | Runs the commands from `AGENTS.md` in modes `red`, `full`, `security`, `final`; writes logs and `exit-codes.txt` only to `.kit/logs/<T>/`. |
-| `test-reviewer` | `readonly: true` | Reviews the tests; on DONE gives `LOCK_SHA`, the reviewed test commit. |
+| `test-reviewer` | `readonly: true` | Reviews the tests; on DONE gives `LOCK_SHA`, the exact `HEAD` it approved (spec and tests frozen before `developer`). |
 | `code-reviewer` | `readonly: true` | Reviews the code and the diff since `LOCK_SHA`; on DONE gives `RISK`. |
 | `auditor` | `readonly: true` | Audits commit history, trailers, the test lock and evidence. |
 | `security` | `readonly: true` | Security review, only if `Security: required`. |
@@ -81,13 +81,13 @@ Key rules:
 ```
 node scripts/kit/tracker.mjs open <T> --security <required|skip>
 node scripts/kit/tracker.mjs record <T> <stage>   # full subagent reply on stdin
-node scripts/kit/tracker.mjs lock <T> <sha>       # reviewed test commit from test-reviewer
+node scripts/kit/tracker.mjs lock <T> <sha>       # HEAD approved by test-reviewer
 node scripts/kit/tracker.mjs gate <T> [--no-evidence]
 ```
 
 - `open` creates `.kit/logs/<T>/` and records the base HEAD, branch and security mode.
 - `record` saves the reply as `reports/<stage>.md` and appends to `events.jsonl` and `log.md`. It reads the last `STATUS: DONE | BLOCK | ESCALATE`, `LOCK_SHA:` and `RISK:`, also when the field is glued to the previous sentence; an unfilled `DONE | BLOCK | ESCALATE` template is rejected.
-- `lock` records the reviewed test commit.
+- `lock` records the `HEAD` approved by `test-reviewer`; a later approval (for example after `Owner clarifications`) re-locks at the new `HEAD`.
 - **Git context for the checkers:** `open`, `record` and `lock` refresh these files in `.kit/logs/<T>/`:
   - `git-log.txt`: `git log --stat` from the base HEAD to `HEAD`, with commit messages and trailers;
   - `diff-full.patch`: `git diff <base>..HEAD`, the whole task;
@@ -102,6 +102,7 @@ node scripts/kit/tracker.mjs gate <T> [--no-evidence]
 | `task.md` declares `Security: required \| skip` | yes | yes |
 | Working tree clean (tracked files) | yes | yes |
 | Commits with `Role: architect`, `Role: tester`, `Role: developer` exist, in that order; no commit whose trailer names the conductor | yes | yes |
+| `docs/tasks/` changed only by `Role: architect` commits | yes | yes |
 | `.kit/lock.json` exists and is valid JSON | yes | yes |
 | No protected process file changed in the task (`AGENTS.md`, `.cursor/`, `.github/`, `.kit/`, `scripts/kit/`) | yes | yes |
 | Files changed by `tester` are unchanged after the test lock | yes, lock from the lock event | yes, lock = last `Role: tester` commit |

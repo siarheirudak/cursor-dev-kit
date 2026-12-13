@@ -92,9 +92,9 @@ function commits(base) {
   let from = base;
   if (!from) for (const c of ['origin/HEAD', 'origin/main', 'origin/master', 'main', 'master']) { const m = tryGit('merge-base', 'HEAD', c); if (m && m !== tryGit('rev-parse', 'HEAD')) { from = m; break; } }
   const out = git('log', '--reverse', '--format=%H%x1f%B%x1e', ...(from ? [from + '..HEAD'] : ['HEAD']));
-  const list = out.split('\x1e').map((s) => s.trim()).filter(Boolean).map((s) => { const [sha, body] = s.split('\x1f'); return { sha, roles: [...body.matchAll(/^Role:\s*(\S+)\s*$/gm)].map((m) => m[1]) }; });
-  // Without a recorded base (CI), the task starts at the parent of its first commit with a Role trailer.
-  if (!from && list.length) { from = tryGit('rev-parse', '--verify', list[0].sha + '^') || EMPTY_TREE; const i = list.findIndex((c) => c.roles.length); if (i > 0) from = list[i - 1].sha; }
+  let list = out.split('\x1e').map((s) => s.trim()).filter(Boolean).map((s) => { const [sha, body] = s.split('\x1f'); return { sha, roles: [...body.matchAll(/^Role:\s*(\S+)\s*$/gm)].map((m) => m[1]) }; });
+  // Without a recorded base (CI), the task starts at its first commit with a Role trailer.
+  if (!from && list.length) { const i = Math.max(0, list.findIndex((c) => c.roles.length)); from = i > 0 ? list[i - 1].sha : tryGit('rev-parse', '--verify', list[0].sha + '^') || EMPTY_TREE; list = list.slice(i); }
   return { list, base: from || EMPTY_TREE };
 }
 const touched = (sha) => (tryGit('diff-tree', '--no-commit-id', '--name-only', '-r', '--root', sha) || '').split('\n').filter(Boolean);
@@ -121,6 +121,8 @@ function gate(t, args) {
   check('no commit made under the conductor trailer', !list.some((c) => c.roles.includes('conductor')), 'conductor commit found');
   let lockOk = false; try { JSON.parse(readFileSync('.kit/lock.json', 'utf8')); lockOk = true; } catch { /* reported below */ }
   check('.kit/lock.json exists and is valid JSON', lockOk, 'missing or invalid');
+  const specEdits = list.filter((c) => !c.roles.includes('architect') && touched(c.sha).some((p) => p.startsWith('docs/tasks/')));
+  check('docs/tasks/ changed only by architect commits', specEdits.length === 0, 'changed by ' + specEdits.map((c) => c.sha.slice(0, 7)).join(', '));
   const prot = names(base, 'HEAD').filter(PROTECTED);
   check('no protected process file changed in the task', prot.length === 0, 'changed: ' + prot.join(', '));
   const testers = list.filter((c) => c.roles.includes('tester'));

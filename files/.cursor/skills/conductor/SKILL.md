@@ -25,7 +25,7 @@ Run stages in this order. After each stage: verify the reply (see Checks), recor
 | 1 | architect | `architect` | Spec refined; interfaces or stubs only. You commit it, trailer `Role: architect`. | `architect` |
 | 2 | tester | `tester` | Failing tests from the acceptance criteria, only in test files. You commit it, trailer `Role: tester`. | `tester` |
 | 3 | ci-red | `ci-runner`, mode `red` | Test command fails; lint, typecheck and build (if defined) exit 0. Runner-agnostic: judged from stdout/stderr and exit codes in `.kit/logs/<T>/red/exit-codes.txt`. | `ci-red` |
-| 4 | test-reviewer | `test-reviewer` (readonly) | `STATUS: DONE` and `LOCK_SHA: <sha>`. Then run `node scripts/kit/tracker.mjs lock <T> <sha>`. | `test-reviewer` |
+| 4 | test-reviewer | `test-reviewer` (readonly) | `STATUS: DONE` and `LOCK_SHA: <sha>`, the exact `HEAD` it approved. Then run `node scripts/kit/tracker.mjs lock <T> <sha>`. | `test-reviewer` |
 | 5 | developer | `developer` | Implementation passes the reviewed tests; tests, `docs/tasks/` and protected process files untouched. You commit it, trailer `Role: developer`. | `developer` |
 | 6 | ci-full | `ci-runner`, mode `full` | Every command from `AGENTS.md` exits 0; exit codes in `.kit/logs/<T>/full/exit-codes.txt`. | `ci-full` |
 | 7 | code-reviewer | `code-reviewer` (readonly) | `STATUS` and, on DONE, `RISK: low \| medium \| high`. Checks `git diff <LOCK_SHA>..HEAD` for changed tests or protected files. | `code-reviewer` |
@@ -49,10 +49,10 @@ The `Owner answers:` field is mandatory in working-role and checker prompts. On 
 ## Checks after every stage
 
 - The reply ends with exactly one `STATUS: DONE | BLOCK | ESCALATE` (it may be glued to the previous sentence; `record` accepts that).
-- Writing roles: the reply carries `STATUS: DONE` and the role ran no git write. After you commit (see Committing), `git status` is clean and exactly one new commit exists with the trailer `Role: <role>`. Checkers and `ci-runner`: HEAD and the working tree are unchanged.
+- Writing roles: the reply carries `STATUS: DONE` and the role ran no git write. After you commit (see Committing), `git status` is clean and exactly one new commit exists with the trailer `Role: <role>` (none on a no-op retry). Checkers and `ci-runner`: HEAD and the working tree are unchanged.
 - Look at the paths each commit touched (`git show --stat <sha>`). After stage 5 and later, `git diff --stat <LOCK_SHA>..HEAD` must not show files from `tester`'s commit, `docs/tasks/` or protected process files; if it does, treat it as a BLOCK to `developer`.
 - `ci-runner`: read the named `exit-codes.txt` and logs yourself; they must match the reply.
-- `test-reviewer` DONE: `LOCK_SHA` is the commit of `tester`'s reviewed tests.
+- `test-reviewer` DONE: `LOCK_SHA` is the exact current `HEAD`, the commit where the spec and tests are frozen before `developer`. This holds on every approval, including the re-review after a return to `architect` for `Owner clarifications`, so `diff-since-lock.patch` holds only `developer` work.
 
 ## Committing
 
@@ -62,6 +62,8 @@ When a writing role replies `STATUS: DONE`, commit its work before recording the
 2. `git add -A` (`.kit/logs/` is gitignored).
 3. `git commit -m "<T> <role>: <short summary>" -m "Role: <role>"`. Never use any other trailer.
 4. Check that the tree is clean and exactly one new commit exists.
+
+On a retry, if the role replies `STATUS: DONE`, `git status --porcelain` is clean and the role already has a commit on this task, its earlier commit stands: do not create an empty commit; record the stage and continue.
 
 ## Recording
 
@@ -83,7 +85,7 @@ The tracker appends to `.kit/logs/<T>/events.jsonl` and `.kit/logs/<T>/log.md` a
 | BLOCK from `ci-runner` in mode `red`, or from `test-reviewer` | Back to `tester`, then `ci-red` and `test-reviewer` again. |
 | BLOCK from `ci-runner` in mode `full` or `final`, `code-reviewer`, `auditor` or `security` | Back to `developer`, then `ci-full`, then every later checker again for the new HEAD. |
 | BLOCK from `tester`, or any BLOCK that names a spec defect | Back to `architect`, then the stages after it again. |
-| ESCALATE from any role | Pause at once and ask the owner: stage, HEAD, the role's blocking questions for this stage as one concise numbered list with options for each, evidence. Pass the owner's answers in `Owner answers:` on the re-run. Answers that decide spec or product behaviour are persisted by `architect` in `## Owner clarifications` of `docs/tasks/<T>/task.md`. After `LOCK_SHA`, `developer` never edits `docs/tasks/`; if such an answer changes the spec or behaviour, route back to `architect` to update `task.md`, then run the stages after it again. |
+| ESCALATE from any role | Pause at once and ask the owner: stage, HEAD, the role's blocking questions for this stage as one concise numbered list with options for each, evidence. Pass the owner's answers in `Owner answers:` on the re-run. Answers that decide spec or product behaviour are persisted by `architect` in `## Owner clarifications` of `docs/tasks/<T>/task.md`. After `LOCK_SHA`, `developer` never edits `docs/tasks/`; if such an answer changes the spec or behaviour, route back to `architect` to update `task.md`, then run the stages after it again; `test-reviewer` then locks the new `HEAD`. |
 | Missing or malformed STATUS, or a failed check | Relaunch once with the same prompt; if it fails again, ask the owner. |
 
 Retry cap: at most 3 BLOCK loops per stage. After the third, stop and escalate to the owner. Count loops from `.kit/logs/<T>/log.md`, not from memory.

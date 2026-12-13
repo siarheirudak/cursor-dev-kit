@@ -250,6 +250,29 @@ test('fix 3: changing a protected process file in a task commit fails the gate i
   }
 });
 
+test('owner clarifications after the lock: architect updates task.md, test-reviewer re-locks at HEAD, developer passes the gate', () => {
+  const dir = repo(); SECURE = false; const must = (r) => { assert.equal(r.status, 0, r.stderr + r.stdout); return r; };
+  must(tracker(dir, ['open', T, '--security', 'skip']));
+  commit(dir, 'architect'); must(record(dir, 'architect'));
+  const tester = commit(dir, 'tester'); must(record(dir, 'tester')); ci(dir, 'red', { test: 1 }); must(record(dir, 'ci-red'));
+  must(record(dir, 'test-reviewer', 'LOCK_SHA: ' + tester + '\n')); must(tracker(dir, ['lock', T, tester]));
+  must(record(dir, 'developer', '1. Empty input?\n', 'ESCALATE'));
+  const spec = commitFiles(dir, 'architect', { ['docs/tasks/' + T + '/task.md']: '# Task\n\nSecurity: skip\n\n## Owner clarifications\n\n- Empty input returns [].\n' });
+  must(record(dir, 'architect')); must(record(dir, 'test-reviewer', 'LOCK_SHA: ' + spec + '\n')); must(tracker(dir, ['lock', T, spec]));
+  assert.equal(readFileSync(ctx(dir, 'diff-since-lock.patch'), 'utf8'), '');
+  commit(dir, 'developer'); must(record(dir, 'developer'));
+  assert.doesNotMatch(readFileSync(ctx(dir, 'diff-since-lock.patch'), 'utf8'), /docs\/tasks/);
+  ci(dir, 'full', { test: 0 }); must(record(dir, 'ci-full')); must(record(dir, 'code-reviewer', 'RISK: low\n')); must(record(dir, 'auditor'));
+  ci(dir, 'final', { test: 0 }); must(record(dir, 'ci-final'));
+  for (const g of [gate(dir), noEvidence(dir)]) { assert.equal(g.status, 0, g.stdout); assert.match(g.stdout, /PASS docs\/tasks\/ changed only by architect commits/); }
+});
+
+test('a developer commit that edits docs/tasks/ fails the gate in both modes', () => {
+  const dir = pipeline();
+  commitFiles(dir, 'developer', { ['docs/tasks/' + T + '/task.md']: '# Task\n\nSecurity: skip\n\nRelaxed by developer.\n' }, T + ' developer spec edit');
+  for (const g of [gate(dir), noEvidence(dir)]) { assert.equal(g.status, 1, g.stdout); assert.match(g.stdout, /FAIL docs\/tasks\/ changed only by architect commits \(changed by [0-9a-f]{7}\)/); assert.match(g.stdout, /GATE: NO-GO/); }
+});
+
 test('fix 4: open, record and lock write git-log.txt, diff-full.patch and diff-since-lock.patch with real commits and diffs', () => {
   const dir = repo(); SECURE = false;
   assert.equal(tracker(dir, ['open', T, '--security', 'skip']).status, 0);

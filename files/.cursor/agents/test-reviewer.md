@@ -39,7 +39,9 @@ Put `STATUS: <DONE|BLOCK|ESCALATE>` on its own final line, preceded by a blank l
 On `STATUS: DONE`, add:
 
 ```
-LOCK_SHA: <exact git commit sha of tester's commit>
+LOCK_SHA: <exact git commit sha of HEAD>
 ```
+
+`LOCK_SHA` is the `HEAD` you reviewed: the commit where the spec and tests are frozen before `developer`. After a return to `architect`, that is the new `HEAD`, not `tester`'s older commit.
 
 Then a concise checklist of the checks with the files and logs you read, and concrete findings with `path:line`. On `STATUS: BLOCK`, name the role that must fix it (`tester` or `architect`).

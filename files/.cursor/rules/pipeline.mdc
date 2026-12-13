@@ -30,12 +30,12 @@ These are process rules. Cursor natively enforces only `readonly: true`, which i
 ## Commits
 
 - The writing roles (`architect`, `tester`, `developer`) only edit their files and never run `git add`, `git commit` or any other git write. They leave their changes uncommitted and reply `STATUS: DONE`.
-- After a writing role replies `STATUS: DONE`, the conductor alone runs `git add` and `git commit`: exactly 1 clean commit per stage, with the message trailer `Role: <role>` of the role that did the work. No commit carries any other trailer, and none carries no trailer.
+- After a writing role replies `STATUS: DONE`, the conductor alone runs `git add` and `git commit`: exactly 1 clean commit per stage (none when a retry changed nothing), with the message trailer `Role: <role>` of the role that did the work. No commit carries any other trailer, and none carries no trailer.
 - `ci-runner` and the checkers never commit. Stage results are recorded by `tracker.mjs` under `.kit/logs/<T>/`.
 
 ## Test lock
 
-When `test-reviewer` approves the tests, it records `LOCK_SHA: <sha>`: the commit SHA of `tester`'s reviewed commit. After the lock, files from `tester`'s commit must not change unless the tests are reviewed again. `tracker.mjs gate` checks this deterministically, and `code-reviewer` and `auditor` verify it from the git context files. A wrong or missing locked test goes back to the owner through `STATUS: ESCALATE`, never through a silent edit.
+When `test-reviewer` approves the tests, it records `LOCK_SHA: <sha>`: the exact `HEAD` it approved, where the spec and tests are frozen before `developer`. A return to `architect` (for example to record `Owner clarifications`) ends with a new approval that locks the new `HEAD`. After the lock, files from `tester`'s commit and `docs/tasks/` must not change unless the tests are reviewed again. `tracker.mjs gate` checks this deterministically, and `code-reviewer` and `auditor` verify it from the git context files. A wrong or missing locked test goes back to the owner through `STATUS: ESCALATE`, never through a silent edit.
 
 ## Reply contract
 

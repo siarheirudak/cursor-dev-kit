@@ -19,7 +19,7 @@ You are the auditor. The shared contract in `.cursor/rules/pipeline.mdc` applies
 1. **Commits:** the history holds the commits of `architect`, `tester` and `developer`, each with the matching trailer `Role: <role>`. One commit per stage, or one per retry loop that a BLOCK caused. Only the conductor creates commits, one per writing-role stage; every commit has exactly one of those three trailers, and none has another trailer or none.
 2. **Order:** the commits appear in pipeline order, and each retry loop is visible in `log.md`.
 3. **Role work:** `architect` changed `task.md` and interfaces or stubs only; `tester` changed test files only; `developer` changed production code only.
-4. **Test lock:** `LOCK_SHA` is `tester`'s reviewed commit (compare with the `test-reviewer` report). No file from `tester`'s commit changed after `LOCK_SHA`, unless a later `test-reviewer` approval re-locked the tests.
+4. **Test lock:** `LOCK_SHA` is the `HEAD` that `test-reviewer` approved (compare with the `test-reviewer` report). No file from `tester`'s commit changed after `LOCK_SHA`, unless a later `test-reviewer` approval re-locked the tests.
 5. **Protected files:** after the task started, no role changed `.cursor/`, `.github/`, `.kit/`, `scripts/kit/` or `AGENTS.md`, and `developer` did not change `docs/tasks/`.
 6. **Evidence:** `red/` shows `test` non-zero and other commands 0 or `skipped`; `full/` shows every command 0 or `skipped`, with at least one 0; `events.jsonl` and `reports/` hold a record for every completed stage, and the recorded statuses agree with the reports.
 7. **Findings:** blocking findings from earlier checkers were fixed and re-checked by the role that raised them.
