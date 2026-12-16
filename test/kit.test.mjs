@@ -309,7 +309,7 @@ test('all 8 role cards exist, carry name/description frontmatter matching the fi
 });
 
 test('process files and the CLI are English and mention no abandoned concepts', () => {
-  const banned = [/testGlobs/i, /config\.json/i, /allowed paths/i, /\.kit-logs/i, /rudax-kit/i, /project\.json/i, /Role: conductor/, /--reporter=json/, /numFailedTests/];
+  const banned = [/testGlobs/i, /config\.json/i, /allowed paths/i, /\.kit-logs/i, /project\.json/i, /Role: conductor/, /--reporter=json/, /numFailedTests/];
   const files = ['bin/kit.mjs', 'README.md', ...readdirSync(join(KIT, 'files'), { recursive: true }).map((f) => 'files/' + f).filter((f) => statSync(join(KIT, f)).isFile())];
   assert.ok(files.includes('files/.github/pull_request_template.md'));
   assert.equal(files.length, 16, 'bin/kit.mjs + README.md + 14 managed files');
@@ -493,4 +493,18 @@ test('docs/reference.md names every gate check that tracker.mjs prints', () => {
   const ref = read(KIT, 'docs/reference.md');
   for (const n of names) assert.ok(ref.includes(n), 'reference.md misses gate check: ' + n);
   assert.match(gate, /mode \+ '\/exit-codes\.txt '/); assert.ok(ref.includes('<mode>/exit-codes.txt'));
+});
+
+// Names of projects that consume the kit. The kit must stay generic: no file may name one. This file holds the list, so it is the only file not scanned.
+const CONSUMER_NAMES = [/rudax/i, /bosun/i];
+
+test('no file in the kit repository names a consumer project, and every file is English', () => {
+  const self = 'test/kit.test.mjs';
+  const files = readdirSync(KIT, { recursive: true }).filter((f) => !f.split('/').some((p) => p === '.git' || p === 'node_modules') && statSync(join(KIT, f)).isFile());
+  assert.ok(files.includes('README.md') && files.includes('docs/guide.md') && files.includes('files/.cursor/skills/prd-decompose/SKILL.md'));
+  for (const f of files.filter((x) => x !== self)) {
+    const text = readFileSync(join(KIT, f), 'utf8');
+    for (const n of CONSUMER_NAMES) assert.doesNotMatch(text, n, f + ' names a consumer project');
+    assert.doesNotMatch(text, /[\u0400-\u04FF]/, f + ' must be English');
+  }
 });
