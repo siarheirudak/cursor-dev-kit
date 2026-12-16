@@ -522,3 +522,26 @@ test('gate --auto fails when a PR changes two task.md files (planning never writ
   const dir = pipeline({ brief: true, architectExtra: (d) => write(d, 'docs/tasks/T-002/task.md', '# Task\n\nSecurity: skip\n') });
   const g = tracker(dir, ['gate', '--auto', '--no-evidence']); assert.equal(g.status, 1); assert.match(g.stderr, /expected exactly one changed docs\/tasks\/<T>\/task\.md, found T-001, T-002/);
 });
+
+// The in-job decision of the README reference workflow, run as documented: bash with BASE_SHA set, in the PR's repository.
+function workflowDecision(dir, baseSha) {
+  const yml = /\x60\x60\x60yaml\n([\s\S]*?)\n\x60\x60\x60/.exec(readFileSync(join(KIT, 'README.md'), 'utf8'))[1];
+  const step = yml.split('- name: Gate conductor task PRs')[1]; const lines = step.split('run: |\n')[1].split('\n');
+  const indent = /^\s*/.exec(lines[0])[0].length; const script = lines.filter((l) => l.trim()).map((l) => l.slice(indent)).join('\n') + '\n';
+  return spawnSync('bash', ['-e', '-c', script], { cwd: dir, encoding: 'utf8', env: { ...process.env, BASE_SHA: baseSha } });
+}
+
+test('workflow decision: a planning PR with briefs only runs check alone and passes; the gate does not apply', () => {
+  const dir = repo(); const base = sh(dir, 'git', 'rev-parse', 'HEAD'); sh(dir, 'git', 'switch', '-q', '-c', 'plan/prd');
+  write(dir, 'docs/tasks/T-001/brief.md', '# T-001: a\n\n- Security: skip\n'); write(dir, 'docs/tasks/T-002/brief.md', '# T-002: b\n\n- Security: required\n');
+  sh(dir, 'git', 'add', '-A'); sh(dir, 'git', 'commit', '-q', '-m', 'docs: decompose docs/prd.md into 2 task briefs');
+  const r = workflowDecision(dir, base); assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /No docs\/tasks\/<T>\/task\.md changed: not a conductor task PR, gate not applicable\./); assert.doesNotMatch(r.stdout, /GATE/);
+});
+
+test('workflow decision: a task PR runs the strict gate (GO for a clean task, NO-GO when it edits a brief)', () => {
+  const ok = pipeline({ brief: true }); const base = sh(ok, 'git', 'rev-parse', 'main');
+  const r = workflowDecision(ok, base); assert.equal(r.status, 0, r.stdout + r.stderr); assert.match(r.stdout, /gate --auto: task T-001/); assert.match(r.stdout, /GATE: GO/);
+  const bad = pipeline({ brief: true, architectExtra: (d) => write(d, 'docs/tasks/T-002/brief.md', '# T-002: edited\n\n- Security: skip\n') });
+  const n = workflowDecision(bad, sh(bad, 'git', 'rev-parse', 'main')); assert.equal(n.status, 1, n.stdout); assert.match(n.stdout, /FAIL no brief\.md changed/); assert.match(n.stdout, /GATE: NO-GO/);
+});
