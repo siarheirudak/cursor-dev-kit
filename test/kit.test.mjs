@@ -419,3 +419,15 @@ test('the prd-decompose skill: name matches its folder, not for direct invocatio
   for (const h of ['## Goal', '## Acceptance criteria', '## Non-goals / constraints', '## PRD references', '## Verification', '## Route', '## Owner decisions', '- Security: <required|skip>']) assert.ok(text.includes(h), 'template ' + h);
   assert.doesNotMatch(text, /\bD[012]\b/);
 });
+
+test('pipeline.mdc defines the ESCALATE question format once (options, recommendation, confidence with reason); other files refer to it', () => {
+  const p = read(KIT, 'files/.cursor/rules/pipeline.mdc');
+  assert.equal((p.match(/### ESCALATE question format/g) || []).length, 1);
+  const sec = p.split('### ESCALATE question format')[1].split('\n### ')[0];
+  for (const k of ['the options;', 'the recommended option;', BT + 'high' + BT + ', ' + BT + 'medium' + BT + ' or ' + BT + 'low' + BT + ', with a one-line reason', 'Confidence: medium (<one-line reason>)', 'never picks an option']) assert.ok(sec.includes(k), k);
+  const refs = { '.cursor/skills/conductor/SKILL.md': 'forwarded unchanged in the ESCALATE question format of ' + BT + 'pipeline.mdc' + BT, '.cursor/agents/architect.md': 'ESCALATE question format of ' + BT + 'pipeline.mdc' + BT, '.cursor/skills/prd-decompose/SKILL.md': 'ESCALATE question format from ' + BT + 'pipeline.mdc' + BT };
+  for (const [f, k] of Object.entries(refs)) assert.ok(read(KIT, 'files/' + f).includes(k), f);
+  for (const f of readdirSync(join(KIT, 'files'), { recursive: true }).map((x) => 'files/' + x).filter((x) => statSync(join(KIT, x)).isFile() && !x.endsWith('pipeline.mdc'))) {
+    const text = read(KIT, f); assert.doesNotMatch(text, /Confidence: (high|medium|low) \(/, f + ' restates the format'); assert.doesNotMatch(text, /numbered list,? with options for each/, f + ' restates an older format');
+  }
+});

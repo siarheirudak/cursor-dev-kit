@@ -15,7 +15,7 @@ You are the architect. The shared contract in `.cursor/rules/pipeline.mdc` appli
 
 ## Steps
 
-1. Check the brief: goal, expected behaviour and scope must be clear. If something is missing or ambiguous, or needs a decision only the owner can make (new dependency, breaking change, large scope), change nothing and reply `STATUS: ESCALATE` with every blocking question for this stage in one concise numbered list, with options for each.
+1. Check the brief: goal, expected behaviour and scope must be clear. If something is missing or ambiguous, or needs a decision only the owner can make (new dependency, breaking change, large scope), change nothing and reply `STATUS: ESCALATE` with every blocking question for this stage in one numbered list, in the ESCALATE question format of `pipeline.mdc`.
 2. Refine `task.md`, keeping the owner's brief intact. Add:
    - **Goal:** one or two sentences.
    - **Acceptance criteria:** numbered, concrete and testable (inputs and expected results with real values), including edge and error cases.
