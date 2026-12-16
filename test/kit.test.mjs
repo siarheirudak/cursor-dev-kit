@@ -377,12 +377,13 @@ test('the conductor stages verified paths explicitly and opens the Draft PR from
   assert.ok(skill.includes('gh pr create --draft --title "<T>: <short title>" --body-file .kit/logs/<T>/pr-body.md'));
 });
 
-test('D0/D1/D2 decision levels are defined, and the conductor never answers an ESCALATE itself', () => {
+test('DL-0/DL-1/DL-2 decision levels are defined, no managed file keeps a bare D0/D1/D2 level, and the conductor never answers an ESCALATE itself', () => {
   const p = read(KIT, 'files/.cursor/rules/pipeline.mdc');
-  assert.match(p, /### Decision and escalation levels \(D0 \/ D1 \/ D2\)/);
-  for (const k of ['D0 (routine choices)', 'D1 (assumptions and confidence)', 'D2 (owner decisions)', 'Mandatory `STATUS: ESCALATE`', 'recommended option']) assert.ok(p.includes(k), k);
+  assert.match(p, /### Decision and escalation levels \(DL-0 \/ DL-1 \/ DL-2\)/);
+  for (const k of ['DL-0 (routine choices)', 'DL-1 (assumptions and confidence)', 'DL-2 (owner decisions)', 'becomes DL-2', 'Mandatory ' + BT + 'STATUS: ESCALATE' + BT, 'recommended option']) assert.ok(p.includes(k), k);
+  for (const f of readdirSync(join(KIT, 'files'), { recursive: true }).map((f) => 'files/' + f).filter((f) => statSync(join(KIT, f)).isFile())) assert.doesNotMatch(read(KIT, f), /\bD[012]\b/, f);
   const s = read(KIT, 'files/.cursor/skills/conductor/SKILL.md');
-  for (const k of ['**stop and wait**', '**stop immediately**', 'never pick an option yourself', 'never assume a default', 'never pass your own choice in `Owner answers:`']) assert.ok(s.includes(k), k);
+  for (const k of ['**stop and wait**', '**stop immediately**', 'never pick an option yourself', 'never assume a default', 'never pass your own choice in ' + BT + 'Owner answers:' + BT, 'including DL-2']) assert.ok(s.includes(k), k);
 });
 
 test('Cursor Co-authored-by trailer is allowed alongside the single Role trailer', () => {
