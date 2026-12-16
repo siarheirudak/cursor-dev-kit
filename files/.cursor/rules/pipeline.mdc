@@ -6,11 +6,14 @@ alwaysApply: true
 
 **Activation scope:** this contract governs only pipeline runs driven by the `conductor` skill and the 8 subagent roles it launches. In a normal ad-hoc chat that is not such a run, ignore it.
 
+Kit documentation (guide and reference): `docs/` in the cursor-dev-kit repository, https://github.com/siarheirudak/cursor-dev-kit/tree/main/docs
+
 Shared contract for the conductor and the 8 roles it launches: architect, tester, developer, ci-runner, test-reviewer, code-reviewer, auditor, security. Your role card adds detail for your role; it never loosens this contract.
 
 ## Task layout
 
-- `docs/tasks/<T>/task.md` is the only tracked task document. It holds the goal, acceptance criteria, `Security: required | skip`, and non-goals or constraints.
+- `docs/tasks/<T>/brief.md` is the planning input of a task: tracked plain markdown, written only in planning PRs by `architect` in `decompose` mode. It is read-only in a task PR; fixes to briefs go in a separate docs-only PR.
+- `docs/tasks/<T>/task.md` is the task spec, created by `architect` at stage 1 (`refine` mode) from the brief or the owner's words. It holds the goal, acceptance criteria, `Security: required | skip`, non-goals or constraints, and key interfaces. A task PR changes `docs/tasks/` only inside its own `docs/tasks/<T>/`.
 - Runtime logs, the event journal and role reports live in `.kit/logs/<T>/`, which is gitignored. Never commit them and never move them into `docs/tasks/`.
 - `.kit/lock.json` belongs to the kit. No role edits it.
 - Step logs are plain `.txt` files (`<mode>/<step>.txt`, `security/scan.txt`), so common `*.log` ignore patterns never hide them.
@@ -18,11 +21,11 @@ Shared contract for the conductor and the 8 roles it launches: architect, tester
 
 ## Role responsibilities
 
-These are process rules. Cursor natively enforces only `readonly: true`, which is set on the four checker roles; the other boundaries are verified afterwards by the checkers from git history and the diff, and `tracker.mjs gate` fails if files from `tester`'s commit changed after the lock or a protected process file changed during the task.
+These are process rules. Cursor natively enforces only `readonly: true`, which is set on the four checker roles; the other boundaries are verified afterwards by the checkers from git history and the diff, and `tracker.mjs gate` fails if files from `tester`'s commit changed after the lock, a protected process file changed during the task, the PR changed another task's `docs/tasks/` folder, or any `brief.md` changed.
 
 | Role | Writes / does |
 | --- | --- |
-| `architect` | Refines `docs/tasks/<T>/task.md` and adds minimal compilable interfaces or stubs for every new symbol the tests will import. No full implementation, no tests. |
+| `architect` | `refine` (default): creates and refines `docs/tasks/<T>/task.md` and adds minimal compilable interfaces or stubs for every new symbol the tests will import. `decompose`: writes only `docs/tasks/<T>/brief.md` files, following `.cursor/skills/prd-decompose/SKILL.md`. No full implementation, no tests. |
 | `tester` | Writes failing tests from the acceptance criteria in `task.md`, in test files only. No production logic, no edits to `task.md` or process files. |
 | `developer` | Writes the production code that makes the reviewed tests pass. Does not modify test files from `tester`'s commit, `docs/tasks/`, or protected process files (`AGENTS.md`, `.cursor/`, `.kit/`, `scripts/kit/`, every file listed in `.kit/lock.json` such as `.github/pull_request_template.md`). |
 | `ci-runner` | Runs the commands from `AGENTS.md` and writes only to `.kit/logs/<T>/<mode>/`. Never edits code, never commits. |
@@ -34,6 +37,7 @@ These are process rules. Cursor natively enforces only `readonly: true`, which i
 
 - The writing roles (`architect`, `tester`, `developer`) only edit their files and never run `git add`, `git commit` or any other git write. They leave their changes uncommitted and reply `STATUS: DONE`.
 - After a writing role replies `STATUS: DONE`, the conductor alone runs `git add` and `git commit`: exactly 1 clean commit per stage (none when a retry changed nothing), with the message trailer `Role: <role>` of the role that did the work. Every commit carries exactly one `Role:` trailer, and it never names the conductor. The standard `Co-authored-by:` attribution trailer that Cursor adds to commits automatically is allowed alongside it.
+- The one exception is the planning route: the conductor makes a single planning commit of the verified briefs with no `Role:` trailer, because it is not a pipeline stage. A PR that changes no `task.md` is not a task PR, and the gate does not apply to it.
 - `ci-runner` and the checkers never commit. Stage results are recorded by `tracker.mjs` under `.kit/logs/<T>/`.
 
 ## Test lock
