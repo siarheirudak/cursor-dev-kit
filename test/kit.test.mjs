@@ -476,3 +476,21 @@ test('README reference workflow: no paths filter, no job-level if, and the in-jo
   assert.ok(yml.includes("grep -Eq '^docs/tasks/[^/]+/task\\.md$'")); assert.ok(yml.includes('node scripts/kit/tracker.mjs gate --auto --no-evidence'));
   assert.ok(yml.includes('BASE_SHA: ${{ github.event.pull_request.base.sha }}'));
 });
+
+test('kit docs: guide.md and reference.md exist, no agents.md, README links both, and sync never copies docs/ into a project', () => {
+  for (const f of ['docs/guide.md', 'docs/reference.md']) assert.ok(existsSync(join(KIT, f)), f);
+  assert.ok(!existsSync(join(KIT, 'docs/agents.md')));
+  const readme = read(KIT, 'README.md'); assert.ok(readme.includes('](docs/guide.md)')); assert.ok(readme.includes('](docs/reference.md)'));
+  const g = read(KIT, 'docs/guide.md');
+  for (const k of ['## 3. When to call /conductor, and when to make a plain PR', 'Questions to the owner', 'Returns to an earlier stage', 'chat bot or a Cloud Agent', 'Updating and removing the kit', 'kit.mjs init', 'Confidence:']) assert.ok(g.includes(k), k);
+  const dir = tmp(); assert.equal(run(KIT, dir, 'init').status, 0); assert.ok(!existsSync(join(dir, 'docs')));
+});
+
+test('docs/reference.md names every gate check that tracker.mjs prints', () => {
+  const src = read(KIT, 'files/scripts/kit/tracker.mjs'); const gate = src.slice(src.indexOf('function gate('));
+  const names = [...gate.matchAll(/check\('([^']+)'/g)].map((m) => m[1].replace(/ $/, ''));
+  assert.ok(names.length >= 17, 'found ' + names.length);
+  const ref = read(KIT, 'docs/reference.md');
+  for (const n of names) assert.ok(ref.includes(n), 'reference.md misses gate check: ' + n);
+  assert.match(gate, /mode \+ '\/exit-codes\.txt '/); assert.ok(ref.includes('<mode>/exit-codes.txt'));
+});
