@@ -175,3 +175,108 @@ test('e2e security lead: a benign scan hit is printed, gitignored files are skip
   assertGo(dir);
   assert.ok(existsSync(join(dir, 'dist/ignored.js')));
 });
+
+// v0.3.0: the in-job decision of the README reference workflow, extracted and run as documented (bash, BASE_SHA set).
+function workflowDecision(dir, base) {
+  const yml = /\x60\x60\x60yaml\n([\s\S]*?)\n\x60\x60\x60/.exec(readFileSync(join(KIT, 'README.md'), 'utf8'))[1];
+  const lines = yml.split('- name: Gate conductor task PRs')[1].split('run: |\n')[1].split('\n');
+  const indent = /^\s*/.exec(lines[0])[0].length;
+  const script = lines.filter((l) => l.trim()).map((l) => l.slice(indent)).join('\n') + '\n';
+  return spawnSync('bash', ['-e', '-c', script], { cwd: dir, encoding: 'utf8', env: { ...ENV, BASE_SHA: base } });
+}
+// Next task ID as the conductor and the decompose skill compute it: highest T-<n> folder under docs/tasks/ on the default branch, plus one.
+function nextId(dir, ref = 'main') {
+  const folders = git(dir, 'ls-tree', '--name-only', '-d', ref + ':docs/tasks') .split('\n').filter(Boolean);
+  const nums = folders.map((f) => /^T-(\d{3,})$/.exec(f)?.[1]).filter(Boolean).map(Number);
+  return 'T-' + String(Math.max(0, ...nums) + 1).padStart(3, '0');
+}
+const PRD = '# PRD: demo\n\n## 1. add(a, b)\nAdds two numbers.\n\n## 2. Repeated keys\nWhen a key repeats, keep one value.\n';
+const BRIEF = (t, title, extra = '') => '# ' + t + ': ' + title + '\n\n- Source: docs/prd.md §1\n- Depends on: none\n- Order: 1\n- Security: skip (pure in-process arithmetic)\n\n## Goal\n' + title + '.\n\n## Acceptance criteria\n1. ...\n\n## Non-goals / constraints\n## PRD references\n## Verification\n## Route\nconductor\n## Owner decisions\n' + (extra || '- none\n');
+
+test('e2e decomposition route: PRD to briefs with Owner decisions, planning commit touches only briefs, gate not applicable, IDs continue after the highest', () => {
+  const dir = project({ files: { 'docs/prd.md': PRD } });
+  git(dir, 'switch', '-q', 'main');
+  // A cancelled task keeps its ID: T-003 exists and is never reused.
+  write(dir, 'docs/tasks/T-003/brief.md', BRIEF('T-003', 'cancelled task'));
+  git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', 'docs: earlier planning');
+  const base = git(dir, 'rev-parse', 'main');
+  git(dir, 'switch', '-q', '-c', 'plan/prd');
+  assert.equal(nextId(dir), 'T-004');
+  // Architect in decompose mode: draft briefs, ESCALATE with a DL-2 question, nothing committed.
+  write(dir, 'docs/tasks/T-004/brief.md', BRIEF('T-004', 'add'));
+  write(dir, 'docs/tasks/T-005/brief.md', BRIEF('T-005', 'repeated keys'));
+  write(dir, '.kit/logs/plan-prd/reply-1.md', '1. Which value wins?\n   Options: A) last; B) first\n   Recommended: A\n   Confidence: medium (PRD silent)\n\nSTATUS: ESCALATE\n');
+  assert.equal(git(dir, 'rev-parse', 'HEAD'), base);
+  // Owner answers; the architect records it; planning commit without a Role trailer.
+  write(dir, 'docs/tasks/T-005/brief.md', BRIEF('T-005', 'repeated keys', '- Which value wins?: A) last value wins (owner, 2026-12-17)\n'));
+  const changed = git(dir, 'status', '--porcelain', '-uall').split('\n').map((l) => l.slice(3));
+  assert.ok(changed.every((p) => /^docs\/tasks\/[A-Za-z0-9_-]+\/brief\.md$/.test(p)), changed.join());
+  git(dir, 'add', '--', ...changed); git(dir, 'commit', '-q', '-m', 'docs: decompose docs/prd.md into 2 task briefs');
+  assert.equal(git(dir, 'rev-parse', 'HEAD~1'), base);
+  assert.deepEqual(git(dir, 'show', '--name-only', '--format=', 'HEAD').split('\n').sort(), ['docs/tasks/T-004/brief.md', 'docs/tasks/T-005/brief.md']);
+  assert.equal(git(dir, 'log', '-1', '--format=%(trailers:key=Role,valueonly)').trim(), '', 'planning commit has no Role trailer');
+  assert.equal(git(dir, 'ls-files', 'docs/tasks').includes('task.md'), false, 'no task.md written by planning');
+  for (const t of ['T-004', 'T-005']) { const b = read(dir, 'docs/tasks/' + t + '/brief.md'); assert.match(b, /^## Owner decisions$/m); assert.doesNotMatch(b, /^---/); }
+  assert.match(read(dir, 'docs/tasks/T-005/brief.md'), /\(owner, 2026-12-17\)/);
+  const w = workflowDecision(dir, base); assert.equal(w.status, 0, w.stdout + w.stderr);
+  assert.match(w.stdout, /not a conductor task PR, gate not applicable\./);
+  assert.equal(nextId(dir, 'HEAD'), 'T-006', 'IDs continue after the highest and are never reused');
+  // Negative that the gate is meant to catch: a planning commit that also writes a task.md makes the PR a task PR,
+  // and the strict gate then fails it (no role commits).
+  const tasky = dir; write(tasky, 'docs/tasks/T-004/task.md', '# T-004\n\nSecurity: skip\n');
+  git(tasky, 'add', '-A'); git(tasky, 'commit', '-q', '-m', 'docs: planning with a task.md');
+  const wt = workflowDecision(tasky, base); assert.equal(wt.status, 1, wt.stdout);
+  assert.match(wt.stdout, /FAIL commits for architect, tester, developer exist/); assert.match(wt.stdout, /GATE: NO-GO/);
+});
+
+test('e2e decomposition finding: a planning commit that also touches code but no task.md is not caught by the gate (review only)', () => {
+  const dir = project({ files: { 'docs/prd.md': PRD } });
+  git(dir, 'switch', '-q', 'main'); const base = git(dir, 'rev-parse', 'main');
+  git(dir, 'switch', '-q', '-c', 'plan/prd');
+  write(dir, 'docs/tasks/T-001/brief.md', BRIEF('T-001', 'add')); write(dir, 'src/extra.mjs', 'export const x = 1;\n');
+  git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', 'docs: decompose docs/prd.md into 1 task briefs');
+  const w = workflowDecision(dir, base); assert.equal(w.status, 0, w.stdout + w.stderr);
+  assert.match(w.stdout, /gate not applicable/);
+});
+
+test('e2e brief to architect to GO: Security read from brief.md, architect creates task.md, pipeline to GATE: GO; brief edit gives NO-GO', () => {
+  const dir = project();
+  git(dir, 'switch', '-q', 'main');
+  write(dir, 'docs/tasks/' + T + '/brief.md', '# T-001: add\n\n- Source: docs/prd.md §1\n- Security: required (exercises the security stages)\n\n## Goal\nadd(a, b) returns the sum.\n\n## Owner decisions\n- none\n');
+  git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', 'docs: decompose docs/prd.md into 1 task briefs');
+  const base = git(dir, 'rev-parse', 'main');
+  git(dir, 'branch', '-D', 'task/' + T + '-add'); git(dir, 'switch', '-q', '-c', 'task/' + T + '-add');
+  assert.equal(existsSync(join(dir, 'docs/tasks/' + T + '/task.md')), false, 'conductor does not create task.md');
+  ok(tracker(dir, 'open', T), 'open without --security reads the brief');
+  const open = JSON.parse(read(dir, logs('events.jsonl')).split('\n')[0]);
+  assert.equal(open.security, 'required'); assert.equal(open.securitySource, 'docs/tasks/T-001/brief.md');
+  const c = conductor(dir);
+  c.commit('architect', { ['docs/tasks/' + T + '/task.md']: TASK('\nSource: docs/tasks/T-001/brief.md\n'), 'src/add.mjs': STUB }); c.record('architect', 'Created task.md from the brief. Security: required.');
+  const tester = c.commit('tester', { 'test/add.test.mjs': TEST }); c.record('tester', 'Added tests.');
+  c.ci('red'); c.record('test-reviewer', 'OK.\nLOCK_SHA: ' + tester); c.lock(tester);
+  c.commit('developer', { 'src/add.mjs': IMPL }); c.record('developer', 'Implemented add.');
+  fromCiFull(dir, c);
+  assertGo(dir);
+  assert.equal(git(dir, 'diff', '--name-only', base, 'HEAD', '--', 'docs/tasks/T-001/brief.md'), '', 'brief unchanged');
+  const w = workflowDecision(dir, base); assert.equal(w.status, 0, w.stdout + w.stderr); assert.match(w.stdout, /GATE: GO/);
+  const tip = git(dir, 'rev-parse', 'HEAD');
+  // Negative: rebuild the branch with the brief edit folded into the architect commit (same message and trailer).
+  git(dir, 'switch', '-q', 'main'); git(dir, 'branch', '-D', 'task/' + T + '-add');
+  const [ac, tc, dc] = git(dir, 'rev-list', '--reverse', base + '..' + tip).split('\n');
+  git(dir, 'switch', '-q', '-c', 'neg-brief', base); git(dir, 'cherry-pick', '-n', ac);
+  write(dir, 'docs/tasks/T-001/brief.md', read(dir, 'docs/tasks/T-001/brief.md') + 'Edited.\n');
+  git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-C', ac); git(dir, 'cherry-pick', tc, dc);
+  const n = workflowDecision(dir, base); assert.equal(n.status, 1, n.stdout);
+  assert.match(n.stdout, /FAIL no brief\.md changed .*\(changed: docs\/tasks\/T-001\/brief\.md\)/); assert.match(n.stdout, /GATE: NO-GO/);
+});
+
+test('e2e brief with missing Security: open fails with a clear message and writes nothing', () => {
+  for (const sec of ['', 'required | skip   <!-- one concrete value -->']) {
+    const dir = project(); git(dir, 'switch', '-q', 'main');
+    write(dir, 'docs/tasks/' + T + '/brief.md', '# T-001: add\n\n' + (sec ? '- Security: ' + sec + '\n' : '') + '\n## Goal\nx\n');
+    git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', 'docs: brief');
+    const r = tracker(dir, 'open', T); assert.equal(r.status, 1);
+    assert.match(r.stderr, /brief\.md has no concrete "Security: required" or "Security: skip" line/);
+    assert.equal(existsSync(join(dir, logs('events.jsonl'))), false);
+  }
+});
