@@ -189,10 +189,10 @@ test('header stamping keeps the shebang first on .mjs/.sh and YAML frontmatter f
 test('the CLI rejects bad usage and works with targetDir defaulting to the current directory', () => {
   const dir = tmp();
   const kit = kitCopy();
-  assert.match(run(kit, dir, 'help').stdout, /usage: kit <sync\|check>/);
+  assert.match(run(kit, dir, 'help').stdout, /usage: kit <init\|sync\|check>/); assert.match(run(kit, dir, 'help').stdout, /init   first install; an alias of sync/);
   assert.equal(run(kit, dir, 'build').status, 1); assert.match(run(kit, dir, 'bogus').stderr, /unknown command/);
   assert.match(run(kit, dir, 'sync', '--bogus').stderr, /unknown argument "--bogus"/);
-  assert.match(run(kit, dir, 'check', '--force').stderr, /--force applies only to sync/);
+  assert.match(run(kit, dir, 'check', '--force').stderr, /--force applies only to init and sync/);
   assert.match(run(kit, join(dir, 'nope'), 'check').stderr, /does not exist/);
   const cwd = spawnSync(process.execPath, [join(kit, 'bin/kit.mjs'), 'sync'], { cwd: dir, encoding: 'utf8' });
   assert.equal(cwd.status, 0, cwd.stderr); assert.equal(run(kit, dir, 'check').status, 0);
@@ -390,4 +390,21 @@ test('Cursor Co-authored-by trailer is allowed alongside the single Role trailer
     const t = read(KIT, f); assert.match(t, /`Co-authored-by:`/, f); assert.match(t, /never (names the conductor|`Role: conductor`)/, f);
     assert.doesNotMatch(t, /none has another trailer|No commit carries any other trailer/, f);
   }
+});
+
+test('kit init is an alias of kit sync: same files, same lock, same output; --force works with init', () => {
+  for (const kit of [kitCopy(), KIT]) {
+    const a = tmp(); const b = tmp();
+    const ri = run(kit, a, 'init'); const rs = run(kit, b, 'sync');
+    assert.equal(ri.status, 0, ri.stderr); assert.equal(rs.status, 0, rs.stderr);
+    assert.equal(ri.stdout, rs.stdout); assert.equal(ri.stderr, rs.stderr);
+    const files = (d) => readdirSync(d, { recursive: true }).filter((f) => statSync(join(d, f)).isFile()).sort();
+    assert.deepEqual(files(a), files(b));
+    for (const f of files(a)) assert.equal(read(a, f), read(b, f), f);
+    assert.equal(run(kit, a, 'check').status, 0);
+  }
+  const kit = kitCopy(); const dir = tmp(); run(kit, dir, 'init');
+  write(dir, '.cursor/agents/auditor.md', 'hand edit\n');
+  assert.equal(run(kit, dir, 'init').status, 1);
+  assert.equal(run(kit, dir, 'init', '--force').status, 0); assert.equal(run(kit, dir, 'check').status, 0);
 });
