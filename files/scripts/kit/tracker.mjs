@@ -208,6 +208,12 @@ function gate(t, args) {
   let locked = []; try { locked = Object.keys(JSON.parse(readFileSync('.kit/lock.json', 'utf8')).files || {}); } catch { /* reported above */ }
   const prot = names(base, 'HEAD').filter((p) => p === 'AGENTS.md' || locked.includes(p) || ['.cursor/', '.kit/', 'scripts/kit/'].some((d) => p.startsWith(d)));
   check('no protected process file changed in the task', prot.length === 0, 'changed: ' + prot.join(', '));
+  // One task per PR: every docs/tasks/ change is inside docs/tasks/<T>/, and brief.md (the planning input) is read-only.
+  const taskDocs = names(base, 'HEAD').filter((p) => p.startsWith('docs/tasks/'));
+  const foreign = taskDocs.filter((p) => !p.startsWith('docs/tasks/' + t + '/'));
+  check('the PR changes docs/tasks/ only inside docs/tasks/' + t + '/', !foreign.length, 'other task paths: ' + foreign.join(', '));
+  const briefs = taskDocs.filter((p) => /^docs\/tasks\/[^/]+\/brief\.md$/.test(p));
+  check('no brief.md changed (briefs are read-only in a task PR; fix them in a separate docs-only PR)', !briefs.length, 'changed: ' + briefs.join(', '));
   const testers = list.filter((c) => c.roles.includes('tester'));
   let lockCommit = testers.at(-1)?.sha || null; let lockWhy = lockCommit ? '' : 'no Role: tester commit';
   if (evidence) {
