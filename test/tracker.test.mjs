@@ -446,3 +446,40 @@ test('record stores LOCK_SHA only for test-reviewer and RISK only for code-revie
   assert.equal(events(dir).at(-1).risk, 'medium'); assert.ok(!('lockSha' in events(dir).at(-1)));
   assert.match(readFileSync(ctx(dir, 'log.md'), 'utf8'), /test-reviewer DONE .*lock=|code-reviewer DONE .*risk=medium/);
 });
+
+const BRIEF = (sec) => '# T-001: sample\n\n- Source: docs/prd.md §2\n- Depends on: none\n- Order: 1\n- Security: ' + sec + '\n\n## Goal\nDo it.\n';
+function briefRepo(sec) { const dir = repo(); write(dir, 'docs/tasks/' + T + '/brief.md', BRIEF(sec)); sh(dir, 'git', 'add', '-A'); sh(dir, 'git', 'commit', '-q', '-m', 'docs: brief'); return dir; }
+
+test('open reads Security from brief.md when a brief exists, and records where it came from', () => {
+  for (const sec of ['required', 'skip']) {
+    const dir = briefRepo(sec + ' (one-line reason)');
+    const r = tracker(dir, ['open', T]); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, new RegExp('security ' + sec));
+    const ev = events(dir)[0]; assert.equal(ev.security, sec); assert.equal(ev.securitySource, 'docs/tasks/T-001/brief.md');
+    assert.match(readFileSync(join(dir, '.kit/logs', T, 'log.md'), 'utf8'), new RegExp('security: ' + sec + ' \\(source: docs/tasks/T-001/brief\\.md\\)'));
+  }
+  const same = briefRepo('skip'); assert.equal(tracker(same, ['open', T, '--security', 'skip']).status, 0, 'a matching --security is accepted');
+});
+
+test('open fails on a brief without a concrete Security value, or with the literal template, and writes nothing', () => {
+  for (const body of ['# T-001\n\n## Goal\nx\n', BRIEF('required | skip   <!-- one concrete value -->'), BRIEF('')]) {
+    const dir = repo(); write(dir, 'docs/tasks/' + T + '/brief.md', body); sh(dir, 'git', 'add', '-A'); sh(dir, 'git', 'commit', '-q', '-m', 'b');
+    const r = tracker(dir, ['open', T]); assert.equal(r.status, 1, body); assert.match(r.stderr, /brief\.md has no concrete "Security: required" or "Security: skip" line/);
+    assert.ok(!existsSync(join(dir, '.kit/logs')));
+  }
+});
+
+test('open with a brief and a conflicting --security fails', () => {
+  const dir = briefRepo('required');
+  const r = tracker(dir, ['open', T, '--security', 'skip']); assert.equal(r.status, 1); assert.match(r.stderr, /--security skip conflicts with docs\/tasks\/T-001\/brief\.md \(Security: required\)/);
+  assert.ok(!existsSync(join(dir, '.kit/logs')));
+});
+
+test('a chat task without a brief: open demands the owner\'s Security answer and says so; --security from the owner then opens it', () => {
+  const dir = repo();
+  const r = tracker(dir, ['open', T]); assert.equal(r.status, 1);
+  assert.match(r.stderr, /no docs\/tasks\/T-001\/brief\.md: ask the owner whether security review is required or skip, then run open T-001 --security <required\|skip>/);
+  assert.ok(!existsSync(join(dir, '.kit/logs')));
+  assert.equal(tracker(dir, ['open', T, '--security', 'maybe']).status, 1);
+  const ok = tracker(dir, ['open', T, '--security', 'required']); assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(events(dir)[0].securitySource, 'owner (--security)');
+});
