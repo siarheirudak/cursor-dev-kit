@@ -8,7 +8,8 @@ import { join, relative, sep } from 'node:path';
 
 const USAGE = 'usage: node scripts/kit/tracker.mjs <command>\n'
   + '  check                                 verify the installed kit: .kit/lock.json hashes, no shadow role cards, .cursorignore\n'
-  + '  open <T> --security <required|skip>   create .kit/logs/<T>/ and write the open event\n'
+  + '  open <T> [--security <required|skip>] create .kit/logs/<T>/ and write the open event; Security comes from\n'
+  + '                                        docs/tasks/<T>/brief.md, or from --security (the owner\'s answer) when there is no brief\n'
   + '  lock <T> <sha>                        record the reviewed test commit\n'
   + '  record <T> <stage> [--file <path>]    read a subagent reply from <path> (default: stdin); save the report and the stage event\n'
   + '  gate <T|--auto> [--no-evidence]       check the invariants; print GATE: GO (exit 0) or GATE: NO-GO (exit 1)\n'
@@ -38,7 +39,7 @@ function emit(t, event, line) {
   appendFileSync(dirOf(t) + '/log.md', '- ' + now() + ' ' + line + '\n');
 }
 function checkId(t) { if (!/^[A-Za-z0-9_-]+$/.test(t || '')) fail('invalid task id (use letters, digits, - and _)'); }
-function opened(t) { checkId(t); const o = readEvents(t).find((e) => e.type === 'open'); if (!o) fail('task ' + t + ' is not open (run: open ' + t + ' --security <required|skip>)'); return o; }
+function opened(t) { checkId(t); const o = readEvents(t).find((e) => e.type === 'open'); if (!o) fail('task ' + t + ' is not open (run: open ' + t + ')'); return o; }
 function kitVersion() { try { return JSON.parse(readFileSync('.kit/lock.json', 'utf8')).kit.version; } catch { return null; } }
 
 // Git history and diffs for the readonly checkers, refreshed by open, record and lock. diff-since-lock.patch appears once a lock is recorded.
@@ -58,18 +59,29 @@ function writeGitContext(t, base, lockSha) {
 }
 const refreshContext = (t) => writeGitContext(t, opened(t).head, lastLock(t));
 
+// The concrete Security value of a brief or task file; null when the line is missing or still the literal "required | skip".
+const securityOf = (file) => (existsSync(file) ? /^[\s>*_-]*Security[*_\s]*:[*_\s\x60]*(required|skip)\b(?!\s*\|)/im.exec(readFileSync(file, 'utf8'))?.[1] ?? null : null);
+
+// Security comes from docs/tasks/<T>/brief.md when it exists; a task without a brief takes --security from the owner's answer.
 function open(t, args) {
   checkId(t);
-  const sec = args[args.indexOf('--security') + 1];
-  if (!args.includes('--security') || !['required', 'skip'].includes(sec)) fail('--security <required|skip> is required');
+  const given = args.includes('--security') ? args[args.indexOf('--security') + 1] : null;
+  if (args.includes('--security') && !['required', 'skip'].includes(given)) fail('--security takes required or skip');
+  const brief = 'docs/tasks/' + t + '/brief.md';
+  let sec = given; let source = 'owner (--security)';
+  if (existsSync(brief)) {
+    sec = securityOf(brief) || fail(brief + ' has no concrete "Security: required" or "Security: skip" line');
+    if (given && given !== sec) fail('--security ' + given + ' conflicts with ' + brief + ' (Security: ' + sec + ')');
+    source = brief;
+  } else if (!given) fail('no ' + brief + ': ask the owner whether security review is required or skip, then run open ' + t + ' --security <required|skip>');
   if (existsSync(dirOf(t) + '/events.jsonl')) fail('task ' + t + ' is already open');
   const commands = existsSync('AGENTS.md') ? /^## Commands[ \t]*$([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(readFileSync('AGENTS.md', 'utf8'))?.[1] ?? '' : '';
   if (commands.includes('<command')) fail('AGENTS.md ## Commands still holds a <command ...> placeholder; write each command, or none');
   const head = tryGit('rev-parse', 'HEAD') || fail('not a git repository with at least one commit');
   const branch = tryGit('rev-parse', '--abbrev-ref', 'HEAD');
   mkdirSync(dirOf(t) + '/reports', { recursive: true });
-  writeFileSync(dirOf(t) + '/log.md', '# Task ' + t + '\n\n- security: ' + sec + '\n- branch: ' + branch + '\n- base HEAD: ' + head + '\n- kit: ' + (kitVersion() || 'unknown') + '\n- opened: ' + now() + '\n\n');
-  appendFileSync(dirOf(t) + '/events.jsonl', JSON.stringify({ ts: now(), type: 'open', task: t, security: sec, branch, head, kit: kitVersion() }) + '\n');
+  writeFileSync(dirOf(t) + '/log.md', '# Task ' + t + '\n\n- security: ' + sec + ' (source: ' + source + ')\n- branch: ' + branch + '\n- base HEAD: ' + head + '\n- kit: ' + (kitVersion() || 'unknown') + '\n- opened: ' + now() + '\n\n');
+  appendFileSync(dirOf(t) + '/events.jsonl', JSON.stringify({ ts: now(), type: 'open', task: t, security: sec, securitySource: source, branch, head, kit: kitVersion() }) + '\n');
   writeGitContext(t, head, null);
   console.log('open: ' + t + ' (security ' + sec + ', base ' + head.slice(0, 7) + ')');
 }
@@ -174,7 +186,7 @@ function gate(t, args) {
   checkId(t); const evidence = !args.includes('--no-evidence');
   const { check, done } = checks();
   const taskFile = 'docs/tasks/' + t + '/task.md';
-  const sec = existsSync(taskFile) ? /^[\s>*_-]*Security[*_\s]*:[*_\s\x60]*(required|skip)\b(?!\s*\|)/im.exec(readFileSync(taskFile, 'utf8'))?.[1] : null;
+  const sec = securityOf(taskFile);
   check('task.md declares Security: required|skip', sec, taskFile + ' missing or has no Security line');
   const dirty = tryGit('status', '--porcelain');
   check('working tree is clean', dirty === '', dirty === null ? 'git failed' : 'uncommitted or untracked files: ' + dirty.split('\n').map((l) => l.slice(3)).join(', '));
@@ -196,6 +208,12 @@ function gate(t, args) {
   let locked = []; try { locked = Object.keys(JSON.parse(readFileSync('.kit/lock.json', 'utf8')).files || {}); } catch { /* reported above */ }
   const prot = names(base, 'HEAD').filter((p) => p === 'AGENTS.md' || locked.includes(p) || ['.cursor/', '.kit/', 'scripts/kit/'].some((d) => p.startsWith(d)));
   check('no protected process file changed in the task', prot.length === 0, 'changed: ' + prot.join(', '));
+  // One task per PR: every docs/tasks/ change is inside docs/tasks/<T>/, and brief.md (the planning input) is read-only.
+  const taskDocs = names(base, 'HEAD').filter((p) => p.startsWith('docs/tasks/'));
+  const foreign = taskDocs.filter((p) => !p.startsWith('docs/tasks/' + t + '/'));
+  check('the PR changes docs/tasks/ only inside docs/tasks/' + t + '/', !foreign.length, 'other task paths: ' + foreign.join(', '));
+  const briefs = taskDocs.filter((p) => /^docs\/tasks\/[^/]+\/brief\.md$/.test(p));
+  check('no brief.md changed (briefs are read-only in a task PR; fix them in a separate docs-only PR)', !briefs.length, 'changed: ' + briefs.join(', '));
   const testers = list.filter((c) => c.roles.includes('tester'));
   let lockCommit = testers.at(-1)?.sha || null; let lockWhy = lockCommit ? '' : 'no Role: tester commit';
   if (evidence) {

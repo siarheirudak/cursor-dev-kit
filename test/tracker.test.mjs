@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 const KIT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const T = 'T-001';
 let SECURE = false;
+let ARCH_EXTRA = null;
 const WRITER_FILES = { architect: 'src/api.js', tester: 'test/api.test.js', developer: 'src/impl.js' };
 
 const sh = (cwd, cmd, ...args) => { const r = spawnSync(cmd, args, { cwd, encoding: 'utf8' }); assert.equal(r.status, 0, cmd + ' ' + args.join(' ') + ': ' + r.stderr); return r.stdout.trim(); };
@@ -30,6 +31,7 @@ function repo() {
 function commit(dir, role, trailer = role) {
   write(dir, WRITER_FILES[role] || 'misc/' + role + '.txt', role + '\n');
   if (role === 'architect') write(dir, 'docs/tasks/' + T + '/task.md', '# Task\n\nSecurity: ' + (SECURE ? 'required' : 'skip') + '\n');
+  if (role === 'architect' && ARCH_EXTRA) ARCH_EXTRA(dir);
   sh(dir, 'git', 'add', '-A'); sh(dir, 'git', 'commit', '-q', '-m', T + ' ' + role, '-m', 'Role: ' + trailer);
   return sh(dir, 'git', 'rev-parse', 'HEAD');
 }
@@ -37,10 +39,17 @@ const record = (dir, stage, extra = '', status = 'DONE') => tracker(dir, ['recor
 const ci = (dir, mode, rows) => write(dir, '.kit/logs/' + T + '/' + mode + '/exit-codes.txt', Object.entries(rows).map(([k, v]) => k + '=' + v).join('\n') + '\n');
 
 // Runs the whole pipeline in a temp repo. Options let a test break exactly one thing.
-function pipeline({ security = 'skip', red = { test: 1, lint: 0 }, full = { test: 0, lint: 0 }, omit = [], skipDeveloperCommit = false, extraCommit = null } = {}) {
-  const dir = repo(); SECURE = security === 'required';
+// brief: commit docs/tasks/<T>/brief.md (and another task's brief) on main first, then run the task on its own branch and open without --security.
+// architectExtra(dir) adds more changes to the architect commit.
+function pipeline({ security = 'skip', red = { test: 1, lint: 0 }, full = { test: 0, lint: 0 }, omit = [], skipDeveloperCommit = false, extraCommit = null, brief = false, architectExtra = null } = {}) {
+  const dir = repo(); SECURE = security === 'required'; ARCH_EXTRA = architectExtra;
   const must = (r) => { assert.equal(r.status, 0, r.stderr + r.stdout); return r; };
-  must(tracker(dir, ['open', T, '--security', security]));
+  if (brief) {
+    write(dir, 'docs/tasks/' + T + '/brief.md', '# T-001: sample\n\n- Security: ' + security + '\n\n## Goal\nx\n');
+    write(dir, 'docs/tasks/T-002/brief.md', '# T-002: next\n\n- Security: skip\n\n## Goal\ny\n');
+    sh(dir, 'git', 'add', '-A'); sh(dir, 'git', 'commit', '-q', '-m', 'docs: decompose prd into 2 task briefs'); sh(dir, 'git', 'switch', '-q', '-c', 'task/' + T + '-sample');
+    must(tracker(dir, ['open', T]));
+  } else must(tracker(dir, ['open', T, '--security', security]));
   commit(dir, 'architect'); must(record(dir, 'architect'));
   const tester = commit(dir, 'tester'); must(record(dir, 'tester'));
   ci(dir, 'red', red); must(record(dir, 'ci-red'));
@@ -445,4 +454,94 @@ test('record stores LOCK_SHA only for test-reviewer and RISK only for code-revie
   assert.equal(tracker(dir, ['record', T, 'code-reviewer'], 'RISK: medium\nLOCK_SHA: ' + sha + '\n\nSTATUS: DONE\n').status, 0);
   assert.equal(events(dir).at(-1).risk, 'medium'); assert.ok(!('lockSha' in events(dir).at(-1)));
   assert.match(readFileSync(ctx(dir, 'log.md'), 'utf8'), /test-reviewer DONE .*lock=|code-reviewer DONE .*risk=medium/);
+});
+
+const BRIEF = (sec) => '# T-001: sample\n\n- Source: docs/prd.md §2\n- Depends on: none\n- Order: 1\n- Security: ' + sec + '\n\n## Goal\nDo it.\n';
+function briefRepo(sec) { const dir = repo(); write(dir, 'docs/tasks/' + T + '/brief.md', BRIEF(sec)); sh(dir, 'git', 'add', '-A'); sh(dir, 'git', 'commit', '-q', '-m', 'docs: brief'); return dir; }
+
+test('open reads Security from brief.md when a brief exists, and records where it came from', () => {
+  for (const sec of ['required', 'skip']) {
+    const dir = briefRepo(sec + ' (one-line reason)');
+    const r = tracker(dir, ['open', T]); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, new RegExp('security ' + sec));
+    const ev = events(dir)[0]; assert.equal(ev.security, sec); assert.equal(ev.securitySource, 'docs/tasks/T-001/brief.md');
+    assert.match(readFileSync(join(dir, '.kit/logs', T, 'log.md'), 'utf8'), new RegExp('security: ' + sec + ' \\(source: docs/tasks/T-001/brief\\.md\\)'));
+  }
+  const same = briefRepo('skip'); assert.equal(tracker(same, ['open', T, '--security', 'skip']).status, 0, 'a matching --security is accepted');
+});
+
+test('open fails on a brief without a concrete Security value, or with the literal template, and writes nothing', () => {
+  for (const body of ['# T-001\n\n## Goal\nx\n', BRIEF('required | skip   <!-- one concrete value -->'), BRIEF('')]) {
+    const dir = repo(); write(dir, 'docs/tasks/' + T + '/brief.md', body); sh(dir, 'git', 'add', '-A'); sh(dir, 'git', 'commit', '-q', '-m', 'b');
+    const r = tracker(dir, ['open', T]); assert.equal(r.status, 1, body); assert.match(r.stderr, /brief\.md has no concrete "Security: required" or "Security: skip" line/);
+    assert.ok(!existsSync(join(dir, '.kit/logs')));
+  }
+});
+
+test('open with a brief and a conflicting --security fails', () => {
+  const dir = briefRepo('required');
+  const r = tracker(dir, ['open', T, '--security', 'skip']); assert.equal(r.status, 1); assert.match(r.stderr, /--security skip conflicts with docs\/tasks\/T-001\/brief\.md \(Security: required\)/);
+  assert.ok(!existsSync(join(dir, '.kit/logs')));
+});
+
+test('a chat task without a brief: open demands the owner\'s Security answer and says so; --security from the owner then opens it', () => {
+  const dir = repo();
+  const r = tracker(dir, ['open', T]); assert.equal(r.status, 1);
+  assert.match(r.stderr, /no docs\/tasks\/T-001\/brief\.md: ask the owner whether security review is required or skip, then run open T-001 --security <required\|skip>/);
+  assert.ok(!existsSync(join(dir, '.kit/logs')));
+  assert.equal(tracker(dir, ['open', T, '--security', 'maybe']).status, 1);
+  const ok = tracker(dir, ['open', T, '--security', 'required']); assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(events(dir)[0].securitySource, 'owner (--security)');
+});
+
+test('gate --auto passes a task PR that adds task.md while brief.md was committed earlier on main, in both modes', () => {
+  const dir = pipeline({ brief: true });
+  for (const a of [[], ['--no-evidence']]) {
+    const g = tracker(dir, ['gate', '--auto', ...a]); assert.equal(g.status, 0, g.stdout + g.stderr);
+    assert.match(g.stdout, /PASS the PR changes docs\/tasks\/ only inside docs\/tasks\/T-001\//); assert.match(g.stdout, /PASS no brief\.md changed/);
+  }
+});
+
+test('gate fails when a task PR also changes another task\'s folder, naming the path, in both modes', () => {
+  const dir = pipeline({ brief: true, architectExtra: (d) => write(d, 'docs/tasks/T-002/notes.md', 'x\n') });
+  for (const a of [[], ['--no-evidence']]) {
+    const g = tracker(dir, ['gate', T, ...a]); assert.equal(g.status, 1, g.stdout);
+    assert.match(g.stdout, /FAIL the PR changes docs\/tasks\/ only inside docs\/tasks\/T-001\/ \(other task paths: docs\/tasks\/T-002\/notes\.md\)/); assert.match(g.stdout, /GATE: NO-GO/);
+  }
+});
+
+test('gate fails when a task PR changes its own brief.md or another task\'s brief.md, in both modes', () => {
+  const own = pipeline({ brief: true, architectExtra: (d) => write(d, 'docs/tasks/T-001/brief.md', '# T-001: edited\n\n- Security: skip\n') });
+  const other = pipeline({ brief: true, architectExtra: (d) => write(d, 'docs/tasks/T-002/brief.md', '# T-002: edited\n\n- Security: skip\n') });
+  for (const [dir, path] of [[own, 'docs/tasks/T-001/brief.md'], [other, 'docs/tasks/T-002/brief.md']]) for (const a of [[], ['--no-evidence']]) {
+    const g = tracker(dir, ['gate', T, ...a]); assert.equal(g.status, 1, g.stdout);
+    assert.ok(g.stdout.includes('FAIL no brief.md changed (briefs are read-only in a task PR; fix them in a separate docs-only PR) (changed: ' + path + ')'), g.stdout);
+  }
+});
+
+test('gate --auto fails when a PR changes two task.md files (planning never writes task.md)', () => {
+  const dir = pipeline({ brief: true, architectExtra: (d) => write(d, 'docs/tasks/T-002/task.md', '# Task\n\nSecurity: skip\n') });
+  const g = tracker(dir, ['gate', '--auto', '--no-evidence']); assert.equal(g.status, 1); assert.match(g.stderr, /expected exactly one changed docs\/tasks\/<T>\/task\.md, found T-001, T-002/);
+});
+
+// The in-job decision of the README reference workflow, run as documented: bash with BASE_SHA set, in the PR's repository.
+function workflowDecision(dir, baseSha) {
+  const yml = /\x60\x60\x60yaml\n([\s\S]*?)\n\x60\x60\x60/.exec(readFileSync(join(KIT, 'README.md'), 'utf8'))[1];
+  const step = yml.split('- name: Gate conductor task PRs')[1]; const lines = step.split('run: |\n')[1].split('\n');
+  const indent = /^\s*/.exec(lines[0])[0].length; const script = lines.filter((l) => l.trim()).map((l) => l.slice(indent)).join('\n') + '\n';
+  return spawnSync('bash', ['-e', '-c', script], { cwd: dir, encoding: 'utf8', env: { ...process.env, BASE_SHA: baseSha } });
+}
+
+test('workflow decision: a planning PR with briefs only runs check alone and passes; the gate does not apply', () => {
+  const dir = repo(); const base = sh(dir, 'git', 'rev-parse', 'HEAD'); sh(dir, 'git', 'switch', '-q', '-c', 'plan/prd');
+  write(dir, 'docs/tasks/T-001/brief.md', '# T-001: a\n\n- Security: skip\n'); write(dir, 'docs/tasks/T-002/brief.md', '# T-002: b\n\n- Security: required\n');
+  sh(dir, 'git', 'add', '-A'); sh(dir, 'git', 'commit', '-q', '-m', 'docs: decompose docs/prd.md into 2 task briefs');
+  const r = workflowDecision(dir, base); assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /No docs\/tasks\/<T>\/task\.md changed: not a conductor task PR, gate not applicable\./); assert.doesNotMatch(r.stdout, /GATE/);
+});
+
+test('workflow decision: a task PR runs the strict gate (GO for a clean task, NO-GO when it edits a brief)', () => {
+  const ok = pipeline({ brief: true }); const base = sh(ok, 'git', 'rev-parse', 'main');
+  const r = workflowDecision(ok, base); assert.equal(r.status, 0, r.stdout + r.stderr); assert.match(r.stdout, /gate --auto: task T-001/); assert.match(r.stdout, /GATE: GO/);
+  const bad = pipeline({ brief: true, architectExtra: (d) => write(d, 'docs/tasks/T-002/brief.md', '# T-002: edited\n\n- Security: skip\n') });
+  const n = workflowDecision(bad, sh(bad, 'git', 'rev-parse', 'main')); assert.equal(n.status, 1, n.stdout); assert.match(n.stdout, /FAIL no brief\.md changed/); assert.match(n.stdout, /GATE: NO-GO/);
 });
